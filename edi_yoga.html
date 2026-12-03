@@ -297,7 +297,7 @@
             padding: 20px;
             border-radius: 12px;
             width: 95%;
-            max-width: 650px;
+            max-width: 720px;
             max-height: 85vh;
             overflow-y: auto;
             box-shadow: 0 4px 12px rgba(0,0,0,0.3);
@@ -368,6 +368,9 @@
             gap: 6px;
             margin-bottom: 8px;
             align-items: center;
+            background: var(--md-bg);
+            border-radius: 4px;
+            transition: box-shadow 0.15s, background-color 0.15s;
         }
 
         .edit-row input[type="text"] {
@@ -378,21 +381,74 @@
             background: var(--md-container);
             color: var(--md-on-surface);
             font-size: 0.85rem;
+            min-width: 0;
+        }
+
+        .sec-item-box {
+            border: 1px dashed var(--md-primary);
+            padding: 8px;
+            margin-bottom: 10px;
+            border-radius: 6px;
+            background: var(--md-bg);
+            transition: box-shadow 0.15s, background-color 0.15s;
+        }
+
+        /* 並べ替え用ハンドルとボタンのスタイル */
+        .drag-handle {
+            cursor: grab;
+            touch-action: none;
+            user-select: none;
+            padding: 6px 8px;
+            color: var(--md-primary);
+            font-size: 1.1rem;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 4px;
+            background: var(--md-surface-variant);
+        }
+        .drag-handle:active {
+            cursor: grabbing;
+        }
+
+        .is-dragging {
+            opacity: 0.85;
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+            outline: 2px solid var(--md-primary);
+            position: relative;
+            z-index: 50;
+        }
+
+        .row-controls {
+            display: inline-flex;
+            gap: 4px;
+            align-items: center;
+            flex-shrink: 0;
         }
 
         .action-sm-btn {
             background: var(--md-surface-variant);
             border: 1px solid var(--md-primary);
             color: var(--md-on-surface);
-            padding: 6px 10px;
+            padding: 6px 8px;
             border-radius: 4px;
             cursor: pointer;
             font-size: 0.8rem;
+            line-height: 1;
+        }
+        .action-sm-btn:hover {
+            background: var(--md-primary);
+            color: #fff;
         }
         .action-sm-btn.danger {
             background: #ffcccc;
             color: #990000;
             border-color: #ff9999;
+        }
+        .action-sm-btn.danger:hover {
+            background: #ff9999;
+            color: #660000;
         }
 
         .add-btn {
@@ -422,7 +478,8 @@
         @media (max-width: 600px) {
             .link-list { grid-template-columns: 1fr 1fr; }
             .search-container { grid-template-columns: 1fr; gap: 8px; }
-            .edit-row { flex-direction: column; align-items: stretch; }
+            .edit-row { flex-wrap: wrap; }
+            .edit-row input[type="text"] { flex-basis: 100%; }
         }
     </style>
 </head>
@@ -478,7 +535,7 @@
             <button class="close-btn" id="close-settings">✕</button>
         </div>
         <div class="menu-list">
-            <button class="menu-btn" id="btn-open-editor">✏️ 全リンクデータの編集・新規カラム追加</button>
+            <button class="menu-btn" id="btn-open-editor">✏️ 全リンクデータの編集・並べ替え・追加</button>
             <button class="menu-btn" id="btn-toggle-theme">🌙/☀️ テーマ切り替え</button>
             <input type="file" id="import-file" accept=".json" style="display: none;">
             <button class="menu-btn" id="btn-import">📂 JSONを読み込み (インポート)</button>
@@ -491,9 +548,12 @@
 <div class="modal-overlay" id="editor-modal">
     <div class="modal-content">
         <div class="modal-header">
-            <h3>✏️ リンクデータの編集</h3>
+            <h3>✏️ リンクデータの編集・並べ替え</h3>
             <button class="close-btn" id="close-editor">✕</button>
         </div>
+        <p style="font-size: 0.8rem; margin-top: -5px; margin-bottom: 12px; opacity: 0.8;">
+            左端の「☰」を上下にドラッグ（タッチ対応）するか、▲/▼ボタンで項目やセクションの順番を入れ替えられます。
+        </p>
         <div id="editor-form-container"></div>
         <button class="save-btn" id="btn-save-editor">保存してキャッシュを更新</button>
     </div>
@@ -657,6 +717,83 @@
         URL.revokeObjectURL(url);
     });
 
+    // ==========================================
+    // タッチ・マウス両対応 ドラッグ＆ドロップ並べ替え制御
+    // ==========================================
+    function enableTouchSortable(listContainer, itemSelector, handleSelector) {
+        let draggingItem = null;
+
+        listContainer.addEventListener('pointerdown', (e) => {
+            const handle = e.target.closest(handleSelector);
+            if (!handle || !listContainer.contains(handle)) return;
+
+            const item = handle.closest(itemSelector);
+            if (!item || item.parentElement !== listContainer) return;
+
+            e.preventDefault();
+            draggingItem = item;
+            draggingItem.classList.add('is-dragging');
+            handle.setPointerCapture(e.pointerId);
+
+            const onPointerMove = (moveEvent) => {
+                if (!draggingItem) return;
+                const clientY = moveEvent.clientY;
+                const siblings = [...listContainer.querySelectorAll(`:scope > ${itemSelector}`)];
+
+                for (const sibling of siblings) {
+                    if (sibling === draggingItem) continue;
+                    const rect = sibling.getBoundingClientRect();
+                    const midY = rect.top + rect.height / 2;
+
+                    if (clientY < midY && draggingItem.compareDocumentPosition(sibling) & Node.DOCUMENT_POSITION_PRECEDING) {
+                        listContainer.insertBefore(draggingItem, sibling);
+                        break;
+                    } else if (clientY > midY && draggingItem.compareDocumentPosition(sibling) & Node.DOCUMENT_POSITION_FOLLOWING) {
+                        listContainer.insertBefore(draggingItem, sibling.nextSibling);
+                        break;
+                    }
+                }
+            };
+
+            const onPointerUp = (upEvent) => {
+                if (draggingItem) {
+                    draggingItem.classList.remove('is-dragging');
+                    draggingItem = null;
+                }
+                handle.releasePointerCapture(upEvent.pointerId);
+                handle.removeEventListener('pointermove', onPointerMove);
+                handle.removeEventListener('pointerup', onPointerUp);
+                handle.removeEventListener('pointercancel', onPointerUp);
+            };
+
+            handle.addEventListener('pointermove', onPointerMove);
+            handle.addEventListener('pointerup', onPointerUp);
+            handle.addEventListener('pointercancel', onPointerUp);
+        });
+    }
+
+    // 上下ボタン移動用ヘルパー
+    function moveElementUp(el) {
+        if (el && el.previousElementSibling) {
+            el.parentElement.insertBefore(el, el.previousElementSibling);
+        }
+    }
+    function moveElementDown(el) {
+        if (el && el.nextElementSibling) {
+            el.parentElement.insertBefore(el.nextElementSibling, el);
+        }
+    }
+
+    // HTMLエスケープ用ヘルパー（値にダブルクォーテーション等が含まれる場合の崩れ防止）
+    function escapeHtml(str) {
+        if (!str) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+
     // 編集モーダルフォーム生成
     document.getElementById('btn-open-editor').addEventListener('click', () => {
         if (!currentData) return;
@@ -667,8 +804,8 @@
         const hBox = document.createElement('div');
         hBox.className = 'edit-section-box';
         hBox.innerHTML = `<h4>ヘッダー基本設定</h4>
-            <div class="edit-row"><label>ページタイトル:</label><input type="text" id="edit-title" value="${currentData.title || ''}"></div>
-            <div class="edit-row"><label>Simple Bookmark URL:</label><input type="text" id="edit-bm-url" value="${currentData.simple_bookmark_url || ''}"></div>`;
+            <div class="edit-row"><label>ページタイトル:</label><input type="text" id="edit-title" value="${escapeHtml(currentData.title)}"></div>
+            <div class="edit-row"><label>Simple Bookmark URL:</label><input type="text" id="edit-bm-url" value="${escapeHtml(currentData.simple_bookmark_url)}"></div>`;
         container.appendChild(hBox);
 
         // プルダウンメニュー編集
@@ -677,31 +814,35 @@
         ddBox.innerHTML = `<h4>その他頻用 (プルダウン)</h4>`;
         const ddList = document.createElement('div');
         
+        function createDdRow(item = {}) {
+            const row = document.createElement('div');
+            row.className = 'edit-row dd-row';
+            row.innerHTML = `
+                <span class="drag-handle dd-handle" title="ドラッグで移動">☰</span>
+                <input type="text" class="dd-icon" value="${escapeHtml(item.icon)}" placeholder="アイコン" style="max-width: 50px;">
+                <input type="text" class="dd-label" value="${escapeHtml(item.label)}" placeholder="ラベル">
+                <input type="text" class="dd-url" value="${escapeHtml(item.url)}" placeholder="URL">
+                <div class="row-controls">
+                    <button type="button" class="action-sm-btn" onclick="moveElementUp(this.closest('.dd-row'))" title="上へ">▲</button>
+                    <button type="button" class="action-sm-btn" onclick="moveElementDown(this.closest('.dd-row'))" title="下へ">▼</button>
+                    <button type="button" class="action-sm-btn danger" onclick="this.closest('.dd-row').remove()">削除</button>
+                </div>`;
+            return row;
+        }
+
         (currentData.dropdown_menu || []).forEach(item => {
             if (item.type === 'link') {
-                const row = document.createElement('div');
-                row.className = 'edit-row dd-row';
-                row.innerHTML = `<input type="text" class="dd-icon" value="${item.icon || ''}" placeholder="アイコン" style="max-width: 60px;">
-                                 <input type="text" class="dd-label" value="${item.label || ''}" placeholder="ラベル">
-                                 <input type="text" class="dd-url" value="${item.url || ''}" placeholder="URL">
-                                 <button type="button" class="action-sm-btn danger" onclick="this.parentElement.remove()">削除</button>`;
-                ddList.appendChild(row);
+                ddList.appendChild(createDdRow(item));
             }
         });
+        enableTouchSortable(ddList, '.dd-row', '.dd-handle');
         ddBox.appendChild(ddList);
+
         const addDdBtn = document.createElement('button');
         addDdBtn.type = 'button';
         addDdBtn.className = 'add-btn';
         addDdBtn.textContent = '+ プルダウン項目追加';
-        addDdBtn.onclick = () => {
-            const row = document.createElement('div');
-            row.className = 'edit-row dd-row';
-            row.innerHTML = `<input type="text" class="dd-icon" placeholder="アイコン" style="max-width: 60px;">
-                             <input type="text" class="dd-label" placeholder="ラベル">
-                             <input type="text" class="dd-url" placeholder="URL">
-                             <button type="button" class="action-sm-btn danger" onclick="this.parentElement.remove()">削除</button>`;
-            ddList.appendChild(row);
-        };
+        addDdBtn.onclick = () => ddList.appendChild(createDdRow());
         ddBox.appendChild(addDdBtn);
         container.appendChild(ddBox);
 
@@ -711,54 +852,61 @@
         secBox.innerHTML = `<h4>セクション（カラム）一覧</h4>`;
         const secListContainer = document.createElement('div');
 
-        function renderSectionEditor() {
-            secListContainer.innerHTML = '';
-            (currentData.sections || []).forEach((sec, sIndex) => {
-                const sDiv = document.createElement('div');
-                sDiv.style.border = '1px dashed var(--md-primary)';
-                sDiv.style.padding = '8px';
-                sDiv.style.marginBottom = '10px';
-                sDiv.style.borderRadius = '6px';
-                sDiv.className = 'sec-item-box';
-
-                sDiv.innerHTML = `
-                    <div class="edit-row">
-                        <input type="text" class="sec-icon" value="${sec.icon || ''}" placeholder="アイコン" style="max-width: 50px;">
-                        <input type="text" class="sec-title" value="${sec.title || ''}" placeholder="セクション名">
-                        <label><input type="checkbox" class="sec-admin" ${sec.is_admin ? 'checked' : ''}> 自宅専用</label>
-                        <button type="button" class="action-sm-btn danger" onclick="this.closest('.sec-item-box').remove()">セクション削除</button>
-                    </div>
-                    <div class="sec-links-list"></div>
-                `;
-                const linksListEl = sDiv.querySelector('.sec-links-list');
-                (sec.links || []).forEach(l => {
-                    const lRow = document.createElement('div');
-                    lRow.className = 'edit-row link-row';
-                    lRow.innerHTML = `<input type="text" class="l-label" value="${l.label || ''}" placeholder="タイトル">
-                                      <input type="text" class="l-url" value="${l.url || ''}" placeholder="URL">
-                                      <label><input type="checkbox" class="l-popup" ${l.popup ? 'checked' : ''}> 右窓</label>
-                                      <button type="button" class="action-sm-btn danger" onclick="this.parentElement.remove()">削除</button>`;
-                    linksListEl.appendChild(lRow);
-                });
-
-                const addLinkBtn = document.createElement('button');
-                addLinkBtn.type = 'button';
-                addLinkBtn.className = 'add-btn';
-                addLinkBtn.textContent = '+ リンク追加';
-                addLinkBtn.onclick = () => {
-                    const lRow = document.createElement('div');
-                    lRow.className = 'edit-row link-row';
-                    lRow.innerHTML = `<input type="text" class="l-label" placeholder="タイトル">
-                                      <input type="text" class="l-url" placeholder="URL">
-                                      <label><input type="checkbox" class="l-popup"> 右窓</label>
-                                      <button type="button" class="action-sm-btn danger" onclick="this.parentElement.remove()">削除</button>`;
-                    linksListEl.appendChild(lRow);
-                };
-                sDiv.appendChild(addLinkBtn);
-                secListContainer.appendChild(sDiv);
-            });
+        function createLinkRow(l = {}) {
+            const lRow = document.createElement('div');
+            lRow.className = 'edit-row link-row';
+            lRow.innerHTML = `
+                <span class="drag-handle link-handle" title="ドラッグで移動">☰</span>
+                <input type="text" class="l-label" value="${escapeHtml(l.label)}" placeholder="タイトル">
+                <input type="text" class="l-url" value="${escapeHtml(l.url)}" placeholder="URL">
+                <label style="white-space:nowrap;"><input type="checkbox" class="l-popup" ${l.popup ? 'checked' : ''}> 右窓</label>
+                <div class="row-controls">
+                    <button type="button" class="action-sm-btn" onclick="moveElementUp(this.closest('.link-row'))" title="上へ">▲</button>
+                    <button type="button" class="action-sm-btn" onclick="moveElementDown(this.closest('.link-row'))" title="下へ">▼</button>
+                    <button type="button" class="action-sm-btn danger" onclick="this.closest('.link-row').remove()">削除</button>
+                </div>`;
+            return lRow;
         }
-        renderSectionEditor();
+
+        function createSectionElement(sec = {}) {
+            const sDiv = document.createElement('div');
+            sDiv.className = 'sec-item-box';
+
+            sDiv.innerHTML = `
+                <div class="edit-row">
+                    <span class="drag-handle sec-handle" title="ドラッグでセクション移動">☰</span>
+                    <input type="text" class="sec-icon" value="${escapeHtml(sec.icon)}" placeholder="アイコン" style="max-width: 45px;">
+                    <input type="text" class="sec-title" value="${escapeHtml(sec.title)}" placeholder="セクション名">
+                    <label style="white-space:nowrap;"><input type="checkbox" class="sec-admin" ${sec.is_admin ? 'checked' : ''}> 自宅専用</label>
+                    <div class="row-controls">
+                        <button type="button" class="action-sm-btn" onclick="moveElementUp(this.closest('.sec-item-box'))" title="セクションを上へ">▲</button>
+                        <button type="button" class="action-sm-btn" onclick="moveElementDown(this.closest('.sec-item-box'))" title="セクションを下へ">▼</button>
+                        <button type="button" class="action-sm-btn danger" onclick="this.closest('.sec-item-box').remove()">削除</button>
+                    </div>
+                </div>
+                <div class="sec-links-list" style="padding-left: 12px; border-left: 2px solid var(--md-surface-variant); margin-top: 8px;"></div>
+            `;
+            const linksListEl = sDiv.querySelector('.sec-links-list');
+            (sec.links || []).forEach(l => {
+                linksListEl.appendChild(createLinkRow(l));
+            });
+            enableTouchSortable(linksListEl, '.link-row', '.link-handle');
+
+            const addLinkBtn = document.createElement('button');
+            addLinkBtn.type = 'button';
+            addLinkBtn.className = 'add-btn';
+            addLinkBtn.style.marginLeft = '12px';
+            addLinkBtn.textContent = '+ リンク追加';
+            addLinkBtn.onclick = () => linksListEl.appendChild(createLinkRow());
+            sDiv.appendChild(addLinkBtn);
+
+            return sDiv;
+        }
+
+        (currentData.sections || []).forEach(sec => {
+            secListContainer.appendChild(createSectionElement(sec));
+        });
+        enableTouchSortable(secListContainer, '.sec-item-box', '.sec-handle');
         secBox.appendChild(secListContainer);
 
         const addSecBtn = document.createElement('button');
@@ -767,8 +915,7 @@
         addSecBtn.style.background = '#2a9d8f';
         addSecBtn.textContent = '+ 新規セクション追加';
         addSecBtn.onclick = () => {
-            currentData.sections.push({ title: "新規セクション", icon: "📁", links: [] });
-            renderSectionEditor();
+            secListContainer.appendChild(createSectionElement({ title: "新規セクション", icon: "📁", links: [] }));
         };
         secBox.appendChild(addSecBtn);
         container.appendChild(secBox);
