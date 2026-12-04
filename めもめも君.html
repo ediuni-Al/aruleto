@@ -437,6 +437,7 @@
         const PRESET_STORAGE_KEY = 'memo_kun_presets';
         const MEMOS_STORAGE_KEY = 'memo_kun_local_cache';
         const FONTSIZE_STORAGE_KEY = 'memo_kun_font_size';
+        const LAST_LOAD_DATE_KEY = 'memo_kun_last_load_date';
 
         const FONT_SIZE_PRESETS = {
             xs: {
@@ -987,10 +988,17 @@
         window.onload = async () => {
             applyFontSizeUI();
             renderPresetList();
-            memos = sortMemos(memos, 'newest');
-            renderMemoList();
             updateEnvModeUI();
-            if (memos.length > 0) selectMemo(memos[0].id);
+
+            const today = getTodayDateString();
+            const lastLoadDate = localStorage.getItem(LAST_LOAD_DATE_KEY);
+            const isFirstOpenToday = lastLoadDate !== today;
+
+            async function useLocalCache() {
+                memos = sortMemos(memos, document.getElementById('sort-order').value || 'newest');
+                renderMemoList();
+                if (memos.length > 0) selectMemo(memos[0].id);
+            }
 
             if (isApiSupported) {
                 try {
@@ -998,17 +1006,59 @@
                     if (storedHandle) {
                         savedHandleCandidate = storedHandle;
                         const perm = await storedHandle.queryPermission({ mode: 'readwrite' });
+
                         if (perm === 'granted') {
-                            await loadFromHandle(storedHandle);
+                            if (isFirstOpenToday) {
+                                // その日最初の起動：必ずディスクの最新ファイルを読み直す
+                                await loadFromHandle(storedHandle);
+                            } else {
+                                // 同日2回目以降：localStorageキャッシュを使用（編集中の内容を保護）
+                                fileHandle = storedHandle;
+                                await useLocalCache();
+                                document.getElementById('file-path-display').innerText = `接続中ファイル: ${fileHandle.name}`;
+                                document.getElementById('unlink-btn').classList.remove('hidden');
+                                setFileStatus(true, fileHandle.name);
+                            }
+                        } else if (perm === 'prompt') {
+                            if (isFirstOpenToday) {
+                                // その日最初の起動：自動で許可を求めて最新ファイルを読む
+                                try {
+                                    const newPerm = await storedHandle.requestPermission({ mode: 'readwrite' });
+                                    if (newPerm === 'granted') {
+                                        await loadFromHandle(storedHandle);
+                                    } else {
+                                        await useLocalCache();
+                                        document.getElementById('reconnect-filename').innerText = storedHandle.name;
+                                        document.getElementById('reconnect-banner').classList.remove('hidden');
+                                        document.getElementById('file-path-display').innerText = `記憶済み（未接続）: ${storedHandle.name}`;
+                                    }
+                                } catch (err) {
+                                    await useLocalCache();
+                                    document.getElementById('reconnect-filename').innerText = storedHandle.name;
+                                    document.getElementById('reconnect-banner').classList.remove('hidden');
+                                }
+                            } else {
+                                await useLocalCache();
+                                document.getElementById('reconnect-filename').innerText = storedHandle.name;
+                                document.getElementById('reconnect-banner').classList.remove('hidden');
+                                document.getElementById('file-path-display').innerText = `記憶済み（未接続）: ${storedHandle.name}`;
+                            }
                         } else {
+                            // denied
+                            await useLocalCache();
                             document.getElementById('reconnect-filename').innerText = storedHandle.name;
                             document.getElementById('reconnect-banner').classList.remove('hidden');
                             document.getElementById('file-path-display').innerText = `記憶済み（未接続）: ${storedHandle.name}`;
                         }
+                    } else {
+                        await useLocalCache();
                     }
                 } catch (e) {
                     console.error(e);
+                    await useLocalCache();
                 }
+            } else {
+                await useLocalCache();
             }
         };
 
@@ -1042,6 +1092,7 @@
                 if (perm === 'granted') {
                     await loadFromHandle(savedHandleCandidate);
                     document.getElementById('reconnect-banner').classList.add('hidden');
+                    localStorage.setItem(LAST_LOAD_DATE_KEY, getTodayDateString());
                 }
             } catch (err) {
                 console.error(err);
@@ -1068,6 +1119,7 @@
             if (memos.length > 0) selectMemo(memos[0].id);
             renderMemoList();
             setFileStatus(true, file.name);
+            localStorage.setItem(LAST_LOAD_DATE_KEY, getTodayDateString());
         }
 
         async function clearSavedFileHandle() {
@@ -1943,4 +1995,3 @@
     </script>
 </body>
 </html>
-```[cite: 1]
