@@ -384,6 +384,22 @@
                 <div class="border-t border-slate-100 pt-5">
                     <h4 class="font-bold text-slate-800 mb-2">📁 JSONデータ管理</h4>
                     <p class="text-xs text-slate-500 mb-2.5" id="env-mode-desc">PC環境では自動保存・編集、携帯環境ではJSONの読み込み・ダウンロード保存に対応しています。</p>
+
+                    <div class="mb-3 p-3 bg-slate-50/80 rounded-xl border border-slate-200/90 space-y-2">
+                        <label for="default-json-url-input" class="block text-xs font-bold text-slate-700">
+                            規定JSONファイル（その日の初回起動時に自動読込）
+                        </label>
+                        <div class="flex gap-2">
+                            <input type="text" id="default-json-url-input" onchange="updateDefaultJsonUrl(this.value)" placeholder="./memos.json" class="flex-1 px-3 py-1.5 text-xs font-mono border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 select-text">
+                            <button type="button" onclick="loadDefaultJsonNow(true)" class="px-3 py-1.5 text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl border border-indigo-200 transition shrink-0">
+                                今すぐ読込
+                            </button>
+                        </div>
+                        <p class="text-[11px] text-slate-400 leading-relaxed">
+                            HTTP(S)配信環境（GitHub Pagesやローカルサーバー等）では指定パスのJSONをその日最初の起動時に自動取得します。
+                        </p>
+                    </div>
+
                     <div id="file-path-display" class="p-3 bg-slate-50 rounded-xl text-xs font-mono text-slate-700 border border-slate-200 break-all mb-3">
                         ファイル未接続
                     </div>
@@ -417,6 +433,7 @@
                 <div class="border-t border-slate-100 pt-5">
                     <h4 class="font-bold text-slate-800 mb-2">💡 使い方・便利記法</h4>
                     <ul class="list-disc list-inside space-y-1.5 text-xs text-slate-600 leading-relaxed">
+                        <li><strong>初回自動読込:</strong> その日最初の起動時に規定JSON（<code>./memos.json</code> など）や記憶済みファイルを自動読み込みします。</li>
                         <li><strong>色付きマーカー:</strong> 内部記法 <code>==重要==</code>（黄）や <code>==r:赤==</code> / <code>==b:青==</code> / <code>==g:緑==</code> / <code>==p:桃==</code> に対応。PC編集画面では記号を隠してマーカー文字のみ表示します。</li>
                         <li><strong>Googleマップ検索:</strong> 文字を選択して「🗺️ マップ」ボタン（内部記法 <code>@@map:天文館@@</code>）を押すとGoogleマップ検索リンクになります（再度「🗺️ マップ」を押すと解除）。従来の <code>場所：天文館</code> 記法にも対応しています。</li>
                         <li><strong>タブ（インデント）入力:</strong> 本文入力中にキーボードの <code>Tab</code> キー、またはツールバーの「⇥ TAB」ボタンでタブ文字を挿入できます（<code>Shift + Tab</code> で前の入力欄へ移動）。</li>
@@ -434,10 +451,14 @@
 
     <!-- JavaScript ロジック -->
     <script>
+        // 規定のJSONファイルパス（HTTP/HTTPS環境での初回起動時に自動読込）
+        const DEFAULT_JSON_URL = './memos.json';
+
         const PRESET_STORAGE_KEY = 'memo_kun_presets';
         const MEMOS_STORAGE_KEY = 'memo_kun_local_cache';
         const FONTSIZE_STORAGE_KEY = 'memo_kun_font_size';
         const LAST_LOAD_DATE_KEY = 'memo_kun_last_load_date';
+        const DEFAULT_JSON_URL_KEY = 'memo_kun_default_json_url';
 
         const FONT_SIZE_PRESETS = {
             xs: {
@@ -478,7 +499,6 @@
         let currentFontSize = localStorage.getItem(FONTSIZE_STORAGE_KEY);
         if (!FONT_SIZE_PRESETS[currentFontSize]) currentFontSize = 'md';
 
-        // マーカー色指定文字（1文字プレフィックス）マップ
         const MARKER_COLOR_STYLES = {
             y: {
                 label: '黄',
@@ -585,6 +605,82 @@
             return `${y}-${m}-${d}`;
         }
 
+        function getConfiguredDefaultJsonUrl() {
+            const saved = localStorage.getItem(DEFAULT_JSON_URL_KEY);
+            if (saved !== null) return saved.trim();
+            return DEFAULT_JSON_URL;
+        }
+
+        function updateDefaultJsonUrl(value) {
+            const trimmed = (value || '').trim();
+            if (trimmed) {
+                localStorage.setItem(DEFAULT_JSON_URL_KEY, trimmed);
+            } else {
+                localStorage.setItem(DEFAULT_JSON_URL_KEY, '');
+            }
+            const input = document.getElementById('default-json-url-input');
+            if (input) input.value = getConfiguredDefaultJsonUrl();
+        }
+
+        function applyLoadedMemosArray(parsedArray, sourceLabel, markTodayLoaded = false) {
+            if (!Array.isArray(parsedArray)) throw new Error('形式が不正です');
+            memos = sortMemos(parsedArray, document.getElementById('sort-order').value || 'newest');
+            saveToLocalStorage();
+            document.getElementById('file-path-display').innerText = `読込元: ${sourceLabel}`;
+            renderMemoList();
+            if (memos.length > 0) {
+                selectMemo(memos[0].id);
+            } else {
+                currentMemoId = null;
+                document.getElementById('editor-container').classList.add('hidden');
+                document.getElementById('no-memo-selected').classList.remove('hidden');
+            }
+            setFileStatus(true, sourceLabel);
+            if (markTodayLoaded) {
+                localStorage.setItem(LAST_LOAD_DATE_KEY, getTodayDateString());
+            }
+        }
+
+        async function fetchDefaultJsonFile(url, { showAlertOnError = false } = {}) {
+            const targetUrl = (url || '').trim();
+            if (!targetUrl) {
+                if (showAlertOnError) alert('規定JSONのパスが指定されていません。');
+                return false;
+            }
+            if (window.location.protocol === 'file:') {
+                if (showAlertOnError) {
+                    alert('ローカルファイル（file://）からは自動fetchできないため、HTTP(S)サーバー経由で開くか「JSONを開く / 選択」をご利用ください。');
+                }
+                return false;
+            }
+            try {
+                const res = await fetch(targetUrl, { cache: 'no-store' });
+                if (!res.ok) {
+                    throw new Error(`HTTP ${res.status}`);
+                }
+                const parsed = await res.json();
+                applyLoadedMemosArray(parsed, targetUrl, true);
+                return true;
+            } catch (err) {
+                console.warn('規定JSONの読み込みをスキップしました:', targetUrl, err);
+                if (showAlertOnError) {
+                    alert(`規定JSON（${targetUrl}）の読み込みに失敗しました: ${err.message}`);
+                }
+                return false;
+            }
+        }
+
+        async function loadDefaultJsonNow(showAlertOnError = true) {
+            const inputEl = document.getElementById('default-json-url-input');
+            const targetUrl = inputEl ? inputEl.value.trim() : getConfiguredDefaultJsonUrl();
+            updateDefaultJsonUrl(targetUrl);
+            const ok = await fetchDefaultJsonFile(targetUrl, { showAlertOnError });
+            if (ok && showAlertOnError) {
+                alert(`規定JSON（${targetUrl}）を読み込みました。`);
+                toggleSettingsModal();
+            }
+        }
+
         function sortMemos(list, sortOrder = 'newest') {
             const impWeight = { '高': 3, '中': 2, '低': 1 };
             return [...list].sort((a, b) => {
@@ -615,7 +711,6 @@
             return `https://www.google.com/maps/search/${encodeURIComponent(q)}`;
         }
 
-        // 内部記法（==r:赤== / ==黄== / @@map:場所@@）→ PC編集画面DOM（記号なし）
         function renderPcRichEditorFromRaw(rawText) {
             const editor = document.getElementById('pc-rich-editor');
             if (!editor) return;
@@ -656,7 +751,6 @@
             editor.innerHTML = html;
         }
 
-        // PC編集画面DOM → 内部記法（==r:赤== / ==黄== / @@map:場所@@）へ変換
         function serializePcRichEditorToRaw() {
             const editor = document.getElementById('pc-rich-editor');
             if (!editor) return '';
@@ -674,7 +768,6 @@
                     } else if (node.nodeType === Node.ELEMENT_NODE) {
                         const tag = node.tagName.toLowerCase();
                         if (tag === 'br') {
-                            // ブロック末尾のブラウザ自動補完用 <br> は改行として二重カウントしない
                             const isTrailingBrInBlock =
                                 i === nodes.length - 1 &&
                                 node.parentNode &&
@@ -708,10 +801,8 @@
 
             let result = '';
             if (!hasBlockChild) {
-                // インライン要素と <br> のみで構成される場合
                 result = serializeInlineNodes(childNodes);
             } else {
-                // <div> / <p> とトップレベル要素が混在する場合、行単位で結合
                 const lines = [];
                 let inlineBuffer = [];
 
@@ -990,6 +1081,10 @@
             renderPresetList();
             updateEnvModeUI();
 
+            const defaultUrlInput = document.getElementById('default-json-url-input');
+            const configuredDefaultUrl = getConfiguredDefaultJsonUrl();
+            if (defaultUrlInput) defaultUrlInput.value = configuredDefaultUrl;
+
             const today = getTodayDateString();
             const lastLoadDate = localStorage.getItem(LAST_LOAD_DATE_KEY);
             const isFirstOpenToday = lastLoadDate !== today;
@@ -1000,6 +1095,13 @@
                 if (memos.length > 0) selectMemo(memos[0].id);
             }
 
+            // 1. その日最初の起動時：規定JSONファイル（./memos.json 等）を自動読込試行
+            let loadedFromDefaultUrl = false;
+            if (isFirstOpenToday && configuredDefaultUrl) {
+                loadedFromDefaultUrl = await fetchDefaultJsonFile(configuredDefaultUrl, { showAlertOnError: false });
+            }
+
+            // 2. File System Access API 対応環境での記憶済みハンドル確認
             if (isApiSupported) {
                 try {
                     const storedHandle = await getHandleFromDB();
@@ -1008,20 +1110,17 @@
                         const perm = await storedHandle.queryPermission({ mode: 'readwrite' });
 
                         if (perm === 'granted') {
-                            if (isFirstOpenToday) {
-                                // その日最初の起動：必ずディスクの最新ファイルを読み直す
+                            if (isFirstOpenToday && !loadedFromDefaultUrl) {
                                 await loadFromHandle(storedHandle);
                             } else {
-                                // 同日2回目以降：localStorageキャッシュを使用（編集中の内容を保護）
                                 fileHandle = storedHandle;
-                                await useLocalCache();
+                                if (!loadedFromDefaultUrl) await useLocalCache();
                                 document.getElementById('file-path-display').innerText = `接続中ファイル: ${fileHandle.name}`;
                                 document.getElementById('unlink-btn').classList.remove('hidden');
                                 setFileStatus(true, fileHandle.name);
                             }
                         } else if (perm === 'prompt') {
-                            if (isFirstOpenToday) {
-                                // その日最初の起動：自動で許可を求めて最新ファイルを読む
+                            if (isFirstOpenToday && !loadedFromDefaultUrl) {
                                 try {
                                     const newPerm = await storedHandle.requestPermission({ mode: 'readwrite' });
                                     if (newPerm === 'granted') {
@@ -1038,26 +1137,29 @@
                                     document.getElementById('reconnect-banner').classList.remove('hidden');
                                 }
                             } else {
-                                await useLocalCache();
+                                if (!loadedFromDefaultUrl) await useLocalCache();
                                 document.getElementById('reconnect-filename').innerText = storedHandle.name;
                                 document.getElementById('reconnect-banner').classList.remove('hidden');
-                                document.getElementById('file-path-display').innerText = `記憶済み（未接続）: ${storedHandle.name}`;
+                                if (!loadedFromDefaultUrl) {
+                                    document.getElementById('file-path-display').innerText = `記憶済み（未接続）: ${storedHandle.name}`;
+                                }
                             }
                         } else {
-                            // denied
-                            await useLocalCache();
+                            if (!loadedFromDefaultUrl) await useLocalCache();
                             document.getElementById('reconnect-filename').innerText = storedHandle.name;
                             document.getElementById('reconnect-banner').classList.remove('hidden');
-                            document.getElementById('file-path-display').innerText = `記憶済み（未接続）: ${storedHandle.name}`;
+                            if (!loadedFromDefaultUrl) {
+                                document.getElementById('file-path-display').innerText = `記憶済み（未接続）: ${storedHandle.name}`;
+                            }
                         }
-                    } else {
+                    } else if (!loadedFromDefaultUrl) {
                         await useLocalCache();
                     }
                 } catch (e) {
                     console.error(e);
-                    await useLocalCache();
+                    if (!loadedFromDefaultUrl) await useLocalCache();
                 }
-            } else {
+            } else if (!loadedFromDefaultUrl) {
                 await useLocalCache();
             }
         };
@@ -1108,18 +1210,10 @@
             const file = await handle.getFile();
             const text = await file.text();
             const parsed = JSON.parse(text);
-            if (!Array.isArray(parsed)) throw new Error('Format error');
-
             fileHandle = handle;
-            memos = sortMemos(parsed, document.getElementById('sort-order').value || 'newest');
-            saveToLocalStorage();
+            applyLoadedMemosArray(parsed, file.name, true);
             document.getElementById('file-path-display').innerText = `接続中ファイル: ${file.name}`;
             document.getElementById('unlink-btn').classList.remove('hidden');
-
-            if (memos.length > 0) selectMemo(memos[0].id);
-            renderMemoList();
-            setFileStatus(true, file.name);
-            localStorage.setItem(LAST_LOAD_DATE_KEY, getTodayDateString());
         }
 
         async function clearSavedFileHandle() {
@@ -1885,16 +1979,8 @@
             try {
                 const text = await file.text();
                 const parsed = JSON.parse(text);
-                if (!Array.isArray(parsed)) throw new Error('形式が不正です');
-
-                memos = sortMemos(parsed, document.getElementById('sort-order').value || 'newest');
                 fallbackFileName = file.name;
-                saveToLocalStorage();
-                document.getElementById('file-path-display').innerText = `読込ファイル: ${file.name}`;
-
-                if (memos.length > 0) selectMemo(memos[0].id);
-                renderMemoList();
-                setFileStatus(true, file.name);
+                applyLoadedMemosArray(parsed, file.name, true);
                 alert(`「${file.name}」を読み込みました。`);
                 toggleSettingsModal();
             } catch (err) {
@@ -1973,6 +2059,10 @@
         function toggleSettingsModal() {
             const modal = document.getElementById('settings-modal');
             modal.classList.toggle('hidden');
+            if (!modal.classList.contains('hidden')) {
+                const input = document.getElementById('default-json-url-input');
+                if (input) input.value = getConfiguredDefaultJsonUrl();
+            }
         }
 
         function escapeHtml(str) {
