@@ -294,7 +294,6 @@
                                 <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMarker('p')" class="px-2 py-0.5 text-[11px] font-bold bg-fuchsia-100 hover:bg-fuchsia-200 text-fuchsia-900 border border-fuchsia-300 rounded-md transition" title="桃/紫マーカー">桃</button>
                                 <span class="text-slate-300 mx-0.5">|</span>
                                 <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMapLink()" class="px-2 py-0.5 text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-md transition" title="選択範囲をGoogleマップ検索に紐づけ（再押下で解除）">🗺️ マップ</button>
-                                <button type="button" onmousedown="event.preventDefault()" onclick="insertPcSnippet('code')" class="px-2 py-0.5 text-[11px] font-bold bg-slate-800 hover:bg-slate-900 text-slate-100 rounded-md transition" title="コードブロック枠を挿入">〈/〉コード</button>
                                 <button type="button" onmousedown="event.preventDefault()" onclick="insertPcSnippet('date')" class="px-2 py-0.5 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-md transition" title="今日の日付を挿入">📅 日付</button>
                                 <button type="button" onmousedown="event.preventDefault()" onclick="insertPcSnippet('hr')" class="px-2 py-0.5 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-md transition" title="区切り線 --- を挿入">─ 線</button>
                                 <button type="button" onmousedown="event.preventDefault()" onclick="insertPcTab()" class="px-2 py-0.5 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-md transition" title="タブ文字を挿入 (Tabキーでも可)">⇥ TAB</button>
@@ -308,7 +307,7 @@
                              oninput="handlePcRichEditorInput()"
                              onpaste="handlePcRichEditorPaste(event)"
                              onkeydown="handlePcRichEditorKeydown(event)"
-                             data-placeholder="メモを入力...（色ボタンや Ctrl+M でマーカー、選択して「🗺️ マップ」、``` でコード枠、#タグ で自動分類、Tabでインデント）"
+                             data-placeholder="メモを入力...（色ボタンや Ctrl+M でマーカー、選択して「🗺️ マップ」、#タグ で自動分類、Tabでインデント）"
                              class="flex-1 w-full overflow-y-auto border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 whitespace-pre-wrap break-words font-sans text-slate-900 select-text"></div>
 
                         <!-- 内部保持用（保存・プレビュー・モバイル同期の基準となる記法文字列） -->
@@ -423,7 +422,6 @@
                         <button type="button" onclick="toggleMapSelection('mobile-edit-content')" class="px-2 py-0.5 text-xs font-bold bg-emerald-50 text-emerald-900 border border-emerald-300 rounded-md">🗺️ マップ</button>
                         <button type="button" onclick="insertTextareaSnippet('mobile-edit-content', 'date')" class="px-2 py-0.5 text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300 rounded-md">📅</button>
                         <button type="button" onclick="insertTextareaSnippet('mobile-edit-content', 'hr')" class="px-2 py-0.5 text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300 rounded-md">─</button>
-                        <button type="button" onclick="insertTextareaSnippet('mobile-edit-content', 'code')" class="px-2 py-0.5 text-xs font-bold bg-slate-800 text-white rounded-md">〈/〉</button>
                         <button type="button" onclick="insertTextareaTab('mobile-edit-content')" class="px-2 py-0.5 text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300 rounded-md">⇥</button>
                     </div>
                 </div>
@@ -522,7 +520,6 @@
                     <h4 class="font-bold text-slate-800 mb-2">💡 使い方・便利記法</h4>
                     <ul class="list-disc list-inside space-y-1 text-xs text-slate-600 leading-relaxed">
                         <li><strong>マップ＆経路検索:</strong> プレビューで <code>@@map:天文館@@</code> や <code>場所：天文館</code> をタップすると「検索 / 車ナビ / 徒歩」を選べます（ピン絵文字なし）。</li>
-                        <li><strong>コード枠:</strong> <code>```</code> で囲んだ行は等幅・背景付きのコードブロックとして表示されます。</li>
                         <li><strong>#タグ横断検索:</strong> 本文中の <code>#旅行</code> や <code>#買い物</code> を自動集計し、サイドバーからワンタップで絞り込めます。</li>
                         <li><strong>本文内検索:</strong> <code>Ctrl+F</code> または上部の「🔍 検索」で、今開いているメモ内をハイライト＆移動できます。</li>
                         <li><strong>マーカー管理:</strong> プレビュー上部の色ボタンで該当色のみ抽出表示、「一括解除」でメモ内の全マーカーを解除できます。</li>
@@ -607,7 +604,7 @@
                 importance: "中",
                 pinned: true,
                 date: getNowTimestamp(),
-                content: "めもめも君へようこそ！ #ガイド\n\n- [ ] プレビューでチェックボックスをクリックして試す\n- [x] PCの編集画面でも ==黄マーカー== や ==r:赤マーカー== が記号なしで表示されます\n\n文字を選択して「🗺️ マップ」を押すと @@map:天文館@@ のようにGoogleマップ検索＆経路検索リンクになります。\n\n---\n\n```\necho \"コードブロック表示にも対応！\"\n```"
+                content: "めもめも君へようこそ！ #ガイド\n\n- [ ] プレビューでチェックボックスをクリックして試す\n- [x] PCの編集画面でも ==黄マーカー== や ==r:赤マーカー== が記号なしで表示されます\n\n文字を選択して「🗺️ マップ」を押すと @@map:天文館@@ のようにGoogleマップ検索＆経路検索リンクになります。\n\n---"
             }
         ];
 
@@ -1042,7 +1039,6 @@
             let text = '';
             if (type === 'date') text = getTodayDateString() + ' ';
             else if (type === 'hr') text = '\n---\n';
-            else if (type === 'code') text = '\n```\nここにコード\n```\n';
             document.execCommand('insertText', false, text);
             handlePcRichEditorInput();
         }
@@ -1052,7 +1048,6 @@
             let text = '';
             if (type === 'date') text = getTodayDateString() + ' ';
             else if (type === 'hr') text = '\n---\n';
-            else if (type === 'code') text = '\n```\nここにコード\n```\n';
             const start = el.selectionStart;
             const end = el.selectionEnd;
             el.value = el.value.slice(0, start) + text + el.value.slice(end);
@@ -1996,25 +1991,10 @@
 
             const markerCounterRef = { count: 0 };
             const rawLines = rawText.split('\n');
-            let inCodeBlock = false;
             const outItems = [];
             const doneTodoItems = [];
 
             rawLines.forEach((line, idx) => {
-                if (/^```/.test(line.trim())) {
-                    if (!inCodeBlock) {
-                        inCodeBlock = true;
-                        outItems.push(`<div class="my-1.5 rounded-xl bg-slate-900 text-slate-100 font-mono text-xs px-3 py-2 overflow-x-auto whitespace-pre">`);
-                    } else {
-                        inCodeBlock = false;
-                        outItems.push(`</div>`);
-                    }
-                    return;
-                }
-                if (inCodeBlock) {
-                    outItems.push(escapeHtml(line) + '\n');
-                    return;
-                }
                 if (/^---+$/.test(line.trim())) {
                     outItems.push(`<hr class="my-2 border-slate-300">`);
                     return;
@@ -2046,7 +2026,6 @@
                 outItems.push(renderInlineRichText(line, markerCounterRef));
             });
 
-            if (inCodeBlock) outItems.push(`</div>`);
             if (doneTodoItems.length > 0) {
                 outItems.push(...doneTodoItems);
             }
