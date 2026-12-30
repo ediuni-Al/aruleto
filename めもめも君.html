@@ -16,12 +16,24 @@
             tab-size: 4;
             -moz-tab-size: 4;
         }
+        .in-memo-hit {
+            background-color: #fde047;
+            color: #0f172a;
+            border-radius: 3px;
+            padding: 0 1px;
+        }
+        .in-memo-hit.active {
+            background-color: #f97316;
+            color: #ffffff;
+            outline: 2px solid #fb923c;
+        }
     </style>
 </head>
 <body class="bg-slate-100 text-slate-800 h-screen flex flex-col overflow-hidden select-none">
 
     <!-- 携帯（スマホ）用 隠しファイルインプット -->
     <input type="file" id="fallback-file-input" accept=".json" onchange="handleFallbackFileSelected(event)" class="hidden">
+    <input type="file" id="import-merge-file-input" accept=".json" onchange="handleImportMergeFileSelected(event)" class="hidden">
 
     <!-- ヘッダー -->
     <header class="bg-white border-b border-slate-200 px-3 sm:px-6 py-3 flex items-center justify-between shadow-sm shrink-0 z-20">
@@ -63,23 +75,38 @@
         </div>
     </div>
 
+    <!-- 外部更新（競合）検知バナー -->
+    <div id="conflict-banner" class="bg-rose-600 text-white px-4 sm:px-6 py-2.5 text-xs flex items-center justify-between shadow-md z-10 hidden">
+        <div class="flex items-center space-x-2 truncate">
+            <span>⚠️ 同期ファイルが外部（別端末など）で更新されています。上書き保存を一時停止しました。</span>
+        </div>
+        <div class="flex items-center space-x-2 shrink-0 ml-2">
+            <button onclick="resolveConflictReload()" class="px-3 py-1 bg-white text-rose-700 font-bold rounded-lg hover:bg-rose-50 transition shadow-sm text-xs">
+                最新を再読込
+            </button>
+            <button onclick="resolveConflictOverwrite()" class="px-3 py-1 bg-rose-800 text-white font-bold rounded-lg hover:bg-rose-900 transition border border-rose-400 text-xs">
+                このまま上書き
+            </button>
+        </div>
+    </div>
+
     <!-- メインコンテナ -->
     <div class="flex-1 flex relative overflow-hidden">
 
-        <!-- 左側：サイドバー（一覧・検索・フィルター） -->
+        <!-- 左側：サイドバー（一覧・検索・フィルター・タグ） -->
         <aside id="sidebar" class="absolute sm:relative inset-y-0 left-0 w-80 bg-white border-r border-slate-200 flex flex-col shrink-0 z-10 transform -translate-x-full sm:translate-x-0 transition-transform duration-200 shadow-xl sm:shadow-none">
             <div class="sm:hidden px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50">
                 <span class="font-bold text-sm text-slate-700">メモ一覧</span>
                 <button onclick="toggleMobileSidebar()" class="text-slate-400 hover:text-slate-600 font-bold text-lg px-2">&times;</button>
             </div>
 
-            <div class="p-4 border-b border-slate-100 space-y-3 bg-slate-50/50">
+            <div class="p-4 border-b border-slate-100 space-y-2.5 bg-slate-50/50">
                 <button onclick="createNewMemo()" class="hidden sm:flex w-full py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold rounded-xl transition shadow-sm text-sm items-center justify-center gap-1">
                     <span>＋</span> 新規メモ作成
                 </button>
 
                 <div class="relative">
-                    <input type="text" id="search-input" oninput="renderMemoList()" placeholder="タイトル・キーワード検索..." class="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="text" id="search-input" oninput="renderMemoList()" placeholder="タイトル・キーワード・#タグ検索..." class="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                     <span class="absolute left-2.5 top-1.5 text-slate-400 text-xs">🔍</span>
                     <button type="button" id="clear-search-btn" onclick="clearSearchInput()" class="hidden absolute right-2 top-1.5 text-slate-400 hover:text-slate-600 text-xs font-bold" title="検索クリア">&times;</button>
                 </div>
@@ -96,9 +123,22 @@
                     </select>
                 </div>
 
+                <!-- #タグ クイック絞り込みバー -->
+                <div id="sidebar-tags-wrap" class="hidden space-y-1">
+                    <div class="flex items-center justify-between text-[10px] font-bold text-slate-400">
+                        <span>#タグで絞り込み</span>
+                        <button type="button" id="clear-tag-btn" onclick="setTagFilter('')" class="hidden text-blue-600 hover:underline">タグ解除</button>
+                    </div>
+                    <div id="sidebar-tag-chips" class="flex flex-wrap gap-1 max-h-16 overflow-y-auto"></div>
+                </div>
+
+                <!-- ピン留めクイック切替 & 件数・並び替え -->
                 <div class="flex items-center justify-between text-[11px] text-slate-500 pt-0.5 gap-2">
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-1.5">
                         <span id="memo-count-label">0 件</span>
+                        <button type="button" id="filter-pinned-btn" onclick="togglePinnedOnlyFilter()" class="px-1.5 py-0.5 rounded-md border border-slate-200 bg-white text-slate-600 font-bold text-[10px] hover:bg-indigo-50 transition" title="ピン留めメモのみ表示">
+                            📌 固定のみ
+                        </button>
                         <button type="button" id="reset-filters-btn" onclick="resetFilters()" class="hidden text-blue-600 hover:underline font-bold">解除</button>
                     </div>
                     <select id="sort-order" onchange="renderMemoList()" class="bg-transparent font-semibold text-slate-600 focus:outline-none cursor-pointer">
@@ -126,6 +166,9 @@
                         <span>← 一覧へ</span>
                     </button>
                     <div class="flex items-center gap-1">
+                        <button type="button" onclick="toggleInMemoSearchBar()" class="px-2 py-1 text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200 rounded-lg transition" title="本文内検索">
+                            🔍
+                        </button>
                         <button type="button" onclick="cycleFontSize()" id="mobile-fontsize-btn" class="px-2 py-1 text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200 rounded-lg transition" title="文字サイズ変更">
                             文字:標準
                         </button>
@@ -159,7 +202,10 @@
                             👁️ プレビュー
                         </button>
                     </div>
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="toggleInMemoSearchBar()" class="px-2 py-1 text-xs font-bold text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition" title="本文内検索 (Ctrl+F)">
+                            🔍 検索
+                        </button>
                         <div class="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/80 text-[11px] font-bold" title="表示文字サイズ">
                             <button type="button" onclick="setFontSize('xs')" data-fontsize-opt="xs" class="px-2 py-0.5 rounded-md transition text-slate-500 hover:text-slate-800">極小</button>
                             <button type="button" onclick="setFontSize('sm')" data-fontsize-opt="sm" class="px-2 py-0.5 rounded-md transition text-slate-500 hover:text-slate-800">小</button>
@@ -172,7 +218,40 @@
                         <button type="button" onclick="copyMemoContent()" id="copy-content-btn" class="px-2.5 py-1 text-xs font-bold text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition">
                             📋 コピー
                         </button>
-                        <span id="pc-current-meta-summary" class="text-xs text-slate-400 font-mono hidden lg:inline"></span>
+                        <span id="pc-current-meta-summary" class="text-xs text-slate-400 font-mono hidden xl:inline"></span>
+                    </div>
+                </div>
+
+                <!-- 本文内検索バー -->
+                <div id="in-memo-search-bar" class="hidden mb-2.5 p-2 bg-amber-50/80 border border-amber-200 rounded-xl flex items-center gap-2 shrink-0">
+                    <span class="text-xs text-amber-700 font-bold shrink-0">本文検索</span>
+                    <input type="text" id="in-memo-search-input" oninput="runInMemoSearch()" onkeydown="handleInMemoSearchKeydown(event)" placeholder="このメモ内を検索..." class="flex-1 min-w-0 px-2.5 py-1 text-xs bg-white border border-amber-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 select-text">
+                    <span id="in-memo-search-count" class="text-[11px] font-mono text-amber-800 shrink-0">0/0</span>
+                    <button type="button" onclick="stepInMemoSearch(-1)" class="px-2 py-0.5 text-xs font-bold bg-white border border-amber-200 rounded-md hover:bg-amber-100 transition" title="前へ (Shift+Enter)">↑</button>
+                    <button type="button" onclick="stepInMemoSearch(1)" class="px-2 py-0.5 text-xs font-bold bg-white border border-amber-200 rounded-md hover:bg-amber-100 transition" title="次へ (Enter)">↓</button>
+                    <button type="button" onclick="closeInMemoSearchBar()" class="px-1.5 text-amber-700 hover:text-amber-900 font-bold text-base">&times;</button>
+                </div>
+
+                <!-- プレビュー用ツールバー（チェックリスト絞込・マーカー色別フィルタ） -->
+                <div id="preview-tools-bar" class="hidden mb-2 flex flex-wrap items-center justify-between gap-1.5 bg-slate-50 border border-slate-200/80 rounded-xl px-2.5 py-1.5 shrink-0 text-[11px]">
+                    <div class="flex items-center gap-1 flex-wrap">
+                        <span class="font-bold text-slate-400 mr-0.5">ToDo:</span>
+                        <button type="button" id="todo-filter-btn" onclick="toggleTodoUncheckedOnly()" class="px-2 py-0.5 rounded-md border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-100 transition">
+                            すべて表示
+                        </button>
+                        <button type="button" id="todo-sort-btn" onclick="toggleTodoDoneBottom()" class="px-2 py-0.5 rounded-md border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-100 transition">
+                            完了を末尾へ
+                        </button>
+                    </div>
+                    <div class="flex items-center gap-1 flex-wrap">
+                        <span class="font-bold text-slate-400 mr-0.5">マーカー:</span>
+                        <button type="button" onclick="setMarkerPreviewFilter('')" data-marker-filter="" class="px-1.5 py-0.5 rounded border border-blue-400 bg-blue-50 text-blue-700 font-bold">全</button>
+                        <button type="button" onclick="setMarkerPreviewFilter('y')" data-marker-filter="y" class="px-1.5 py-0.5 rounded border border-amber-300 bg-amber-100 text-slate-900 font-bold">黄</button>
+                        <button type="button" onclick="setMarkerPreviewFilter('r')" data-marker-filter="r" class="px-1.5 py-0.5 rounded border border-rose-300 bg-rose-100 text-rose-900 font-bold">赤</button>
+                        <button type="button" onclick="setMarkerPreviewFilter('b')" data-marker-filter="b" class="px-1.5 py-0.5 rounded border border-sky-300 bg-sky-100 text-sky-900 font-bold">青</button>
+                        <button type="button" onclick="setMarkerPreviewFilter('g')" data-marker-filter="g" class="px-1.5 py-0.5 rounded border border-emerald-300 bg-emerald-100 text-emerald-900 font-bold">緑</button>
+                        <button type="button" onclick="setMarkerPreviewFilter('p')" data-marker-filter="p" class="px-1.5 py-0.5 rounded border border-fuchsia-300 bg-fuchsia-100 text-fuchsia-900 font-bold">桃</button>
+                        <button type="button" onclick="clearAllMarkersInCurrentMemo()" class="px-1.5 py-0.5 rounded border border-slate-200 bg-white text-rose-600 hover:bg-rose-50 font-bold ml-0.5" title="このメモ内のマーカーをすべて解除">一括解除</button>
                     </div>
                 </div>
 
@@ -206,30 +285,19 @@
 
                     <div class="flex flex-col flex-1 min-h-[180px]">
                         <div class="flex items-center justify-between mb-1 flex-wrap gap-1.5">
-                            <div class="flex items-center gap-1.5 flex-wrap">
+                            <div class="flex items-center gap-1 flex-wrap">
                                 <label class="block text-xs font-bold text-slate-500 mr-1">内容</label>
-                                <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMarker('y')" class="px-2 py-0.5 text-[11px] font-bold bg-amber-200/90 hover:bg-amber-300/90 text-slate-900 border border-amber-300 rounded-md transition" title="黄マーカー (Ctrl+M)">
-                                    黄
-                                </button>
-                                <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMarker('r')" class="px-2 py-0.5 text-[11px] font-bold bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300 rounded-md transition" title="赤マーカー">
-                                    赤
-                                </button>
-                                <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMarker('b')" class="px-2 py-0.5 text-[11px] font-bold bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 rounded-md transition" title="青マーカー">
-                                    青
-                                </button>
-                                <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMarker('g')" class="px-2 py-0.5 text-[11px] font-bold bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 rounded-md transition" title="緑マーカー">
-                                    緑
-                                </button>
-                                <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMarker('p')" class="px-2 py-0.5 text-[11px] font-bold bg-fuchsia-100 hover:bg-fuchsia-200 text-fuchsia-900 border border-fuchsia-300 rounded-md transition" title="桃/紫マーカー">
-                                    桃
-                                </button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMarker('y')" class="px-2 py-0.5 text-[11px] font-bold bg-amber-200/90 hover:bg-amber-300/90 text-slate-900 border border-amber-300 rounded-md transition" title="黄マーカー (Ctrl+M)">黄</button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMarker('r')" class="px-2 py-0.5 text-[11px] font-bold bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300 rounded-md transition" title="赤マーカー">赤</button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMarker('b')" class="px-2 py-0.5 text-[11px] font-bold bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 rounded-md transition" title="青マーカー">青</button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMarker('g')" class="px-2 py-0.5 text-[11px] font-bold bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 rounded-md transition" title="緑マーカー">緑</button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMarker('p')" class="px-2 py-0.5 text-[11px] font-bold bg-fuchsia-100 hover:bg-fuchsia-200 text-fuchsia-900 border border-fuchsia-300 rounded-md transition" title="桃/紫マーカー">桃</button>
                                 <span class="text-slate-300 mx-0.5">|</span>
-                                <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMapLink()" class="px-2 py-0.5 text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-md transition" title="選択範囲をGoogleマップ検索に紐づけ（再押下で解除）">
-                                    🗺️ マップ
-                                </button>
-                                <button type="button" onmousedown="event.preventDefault()" onclick="insertPcTab()" class="px-2 py-0.5 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-md transition" title="タブ文字を挿入 (Tabキーでも可)">
-                                    ⇥ TAB
-                                </button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="applyPcMapLink()" class="px-2 py-0.5 text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-md transition" title="選択範囲をGoogleマップ検索に紐づけ（再押下で解除）">🗺️ マップ</button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="insertPcSnippet('code')" class="px-2 py-0.5 text-[11px] font-bold bg-slate-800 hover:bg-slate-900 text-slate-100 rounded-md transition" title="コードブロック枠を挿入">〈/〉コード</button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="insertPcSnippet('date')" class="px-2 py-0.5 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-md transition" title="今日の日付を挿入">📅 日付</button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="insertPcSnippet('hr')" class="px-2 py-0.5 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-md transition" title="区切り線 --- を挿入">─ 線</button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="insertPcTab()" class="px-2 py-0.5 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-md transition" title="タブ文字を挿入 (Tabキーでも可)">⇥ TAB</button>
                             </div>
                             <span id="memo-date-label" class="text-[11px] text-slate-400 font-mono"></span>
                         </div>
@@ -240,7 +308,7 @@
                              oninput="handlePcRichEditorInput()"
                              onpaste="handlePcRichEditorPaste(event)"
                              onkeydown="handlePcRichEditorKeydown(event)"
-                             data-placeholder="メモを入力...（色ボタンや Ctrl+M でマーカー、選択して「🗺️ マップ」でGoogleマップ検索リンク、Tabキー/⇥ TABでインデント）"
+                             data-placeholder="メモを入力...（色ボタンや Ctrl+M でマーカー、選択して「🗺️ マップ」、``` でコード枠、#タグ で自動分類、Tabでインデント）"
                              class="flex-1 w-full overflow-y-auto border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 whitespace-pre-wrap break-words font-sans text-slate-900 select-text"></div>
 
                         <!-- 内部保持用（保存・プレビュー・モバイル同期の基準となる記法文字列） -->
@@ -278,6 +346,23 @@
                 </div>
             </div>
         </main>
+    </div>
+
+    <!-- Googleマップ アクション選択ポップオーバー（検索 / 徒歩 / 車） -->
+    <div id="map-action-popover" class="fixed z-50 hidden bg-white border border-slate-200 rounded-2xl shadow-2xl p-2.5 w-60 space-y-1.5">
+        <div class="flex items-center justify-between px-1 pb-1 border-b border-slate-100">
+            <span id="map-popover-label" class="text-xs font-bold text-slate-800 truncate">場所</span>
+            <button type="button" onclick="closeMapPopover()" class="text-slate-400 hover:text-slate-700 font-bold text-base leading-none">&times;</button>
+        </div>
+        <a id="map-popover-search" href="#" target="_blank" rel="noopener noreferrer" onclick="closeMapPopover()" class="flex items-center gap-2 px-2.5 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition">
+            <span>🔍</span> Googleマップで検索
+        </a>
+        <a id="map-popover-drive" href="#" target="_blank" rel="noopener noreferrer" onclick="closeMapPopover()" class="flex items-center gap-2 px-2.5 py-2 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 rounded-xl transition">
+            <span>🚗</span> 車で経路検索（ナビ）
+        </a>
+        <a id="map-popover-walk" href="#" target="_blank" rel="noopener noreferrer" onclick="closeMapPopover()" class="flex items-center gap-2 px-2.5 py-2 text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 rounded-xl transition">
+            <span>🚶</span> 徒歩で経路検索
+        </a>
     </div>
 
     <!-- 削除Undoトースト -->
@@ -336,7 +421,10 @@
                         <button type="button" onclick="toggleMarkerSelection('mobile-edit-content', 'g')" class="px-2 py-0.5 text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-md">緑</button>
                         <button type="button" onclick="toggleMarkerSelection('mobile-edit-content', 'p')" class="px-2 py-0.5 text-xs font-bold bg-fuchsia-100 text-fuchsia-900 border border-fuchsia-300 rounded-md">桃</button>
                         <button type="button" onclick="toggleMapSelection('mobile-edit-content')" class="px-2 py-0.5 text-xs font-bold bg-emerald-50 text-emerald-900 border border-emerald-300 rounded-md">🗺️ マップ</button>
-                        <button type="button" onclick="insertTextareaTab('mobile-edit-content')" class="px-2 py-0.5 text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300 rounded-md">⇥ TAB</button>
+                        <button type="button" onclick="insertTextareaSnippet('mobile-edit-content', 'date')" class="px-2 py-0.5 text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300 rounded-md">📅</button>
+                        <button type="button" onclick="insertTextareaSnippet('mobile-edit-content', 'hr')" class="px-2 py-0.5 text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300 rounded-md">─</button>
+                        <button type="button" onclick="insertTextareaSnippet('mobile-edit-content', 'code')" class="px-2 py-0.5 text-xs font-bold bg-slate-800 text-white rounded-md">〈/〉</button>
+                        <button type="button" onclick="insertTextareaTab('mobile-edit-content')" class="px-2 py-0.5 text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300 rounded-md">⇥</button>
                     </div>
                 </div>
                 <textarea id="mobile-edit-content" oninput="syncFromMobileEditor()" onkeydown="handleMobileEditorKeydown(event)" placeholder="ここにメモを入力..." class="w-full min-h-[260px] p-3.5 text-base border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 leading-relaxed select-text"></textarea>
@@ -363,26 +451,17 @@
                 <!-- 1. 表示文字サイズ設定 -->
                 <div>
                     <h4 class="font-bold text-slate-800 mb-1.5">🔤 表示文字サイズ（端末ごとに保存）</h4>
-                    <p class="text-xs text-slate-500 mb-2.5">モバイル画面で一覧性・情報量を増やしたい場合は「小」や「極小」が便利です。</p>
                     <div class="grid grid-cols-4 gap-2">
-                        <button type="button" onclick="setFontSize('xs')" data-fontsize-modal="xs" class="py-2 px-2 rounded-xl border text-xs font-bold transition border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100">
-                            極小<br><span class="text-[10px] font-normal opacity-80">情報量重視</span>
-                        </button>
-                        <button type="button" onclick="setFontSize('sm')" data-fontsize-modal="sm" class="py-2 px-2 rounded-xl border text-xs font-bold transition border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100">
-                            小<br><span class="text-[10px] font-normal opacity-80">コンパクト</span>
-                        </button>
-                        <button type="button" onclick="setFontSize('md')" data-fontsize-modal="md" class="py-2 px-2 rounded-xl border text-xs font-bold transition border-blue-500 bg-blue-50 text-blue-700">
-                            標準<br><span class="text-[10px] font-normal opacity-80">デフォルト</span>
-                        </button>
-                        <button type="button" onclick="setFontSize('lg')" data-fontsize-modal="lg" class="py-2 px-2 rounded-xl border text-xs font-bold transition border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100">
-                            大<br><span class="text-[10px] font-normal opacity-80">ゆったり</span>
-                        </button>
+                        <button type="button" onclick="setFontSize('xs')" data-fontsize-modal="xs" class="py-2 px-2 rounded-xl border text-xs font-bold transition border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100">極小</button>
+                        <button type="button" onclick="setFontSize('sm')" data-fontsize-modal="sm" class="py-2 px-2 rounded-xl border text-xs font-bold transition border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100">小</button>
+                        <button type="button" onclick="setFontSize('md')" data-fontsize-modal="md" class="py-2 px-2 rounded-xl border text-xs font-bold transition border-blue-500 bg-blue-50 text-blue-700">標準</button>
+                        <button type="button" onclick="setFontSize('lg')" data-fontsize-modal="lg" class="py-2 px-2 rounded-xl border text-xs font-bold transition border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100">大</button>
                     </div>
                 </div>
 
                 <!-- 2. データ保存・ファイル設定 -->
                 <div class="border-t border-slate-100 pt-5">
-                    <h4 class="font-bold text-slate-800 mb-2">📁 JSONデータ管理（Googleドライブ同期ファイル連携）</h4>
+                    <h4 class="font-bold text-slate-800 mb-2">📁 JSONデータ管理（同期・マージ・自動退避）</h4>
                     <p class="text-xs text-slate-500 mb-2.5" id="env-mode-desc">PC環境ではGoogleドライブ同期フォルダ内のJSONを一度選択すると、編集のたびに自動上書き保存されます。</p>
 
                     <div id="file-path-display" class="p-3 bg-slate-50 rounded-xl text-xs font-mono text-slate-700 border border-slate-200 break-all mb-3">
@@ -390,7 +469,10 @@
                     </div>
                     <div class="flex flex-wrap gap-2 mb-4">
                         <button onclick="openFile()" class="px-3.5 py-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition shadow-sm">
-                            📂 ローカルJSONを開く / 選択
+                            📂 ローカルJSONを開く
+                        </button>
+                        <button onclick="triggerImportMerge()" class="px-3.5 py-2 text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl transition border border-indigo-200">
+                            ➕ JSONを追記マージ
                         </button>
                         <button onclick="createNewJsonFile()" id="pc-create-btn" class="hidden sm:inline-block px-3.5 py-2 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition border border-slate-200">
                             ＋ 新規JSON作成
@@ -403,7 +485,7 @@
                         </button>
                     </div>
 
-                    <div class="p-3 bg-slate-50/80 rounded-xl border border-slate-200/90 space-y-2">
+                    <div class="p-3 bg-slate-50/80 rounded-xl border border-slate-200/90 space-y-2 mb-4">
                         <label for="default-json-url-input" class="block text-xs font-bold text-slate-700">
                             初期ベース用 規定JSONパス（ローカルファイル未接続時に自動読込）
                         </label>
@@ -413,9 +495,15 @@
                                 今すぐ読込
                             </button>
                         </div>
-                        <p class="text-[11px] text-slate-400 leading-relaxed">
-                            ※ローカルファイルパス（G:\... 等）はブラウザ仕様上ここには指定できません。Googleドライブ同期ファイルは上の「ローカルJSONを開く / 選択」から選んでください。
-                        </p>
+                    </div>
+
+                    <!-- 世代別スナップショット復元 -->
+                    <div class="p-3 bg-amber-50/60 rounded-xl border border-amber-200/80 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-amber-900">🕒 世代別スナップショット（直近5件を自動退避）</span>
+                            <button type="button" onclick="createManualSnapshot()" class="text-[11px] font-bold px-2 py-0.5 bg-white border border-amber-300 text-amber-800 rounded-lg hover:bg-amber-100 transition">今すぐ退避</button>
+                        </div>
+                        <div id="snapshot-list" class="space-y-1.5 text-xs text-slate-600"></div>
                     </div>
                 </div>
 
@@ -432,13 +520,13 @@
                 <!-- 4. ヘルプ -->
                 <div class="border-t border-slate-100 pt-5">
                     <h4 class="font-bold text-slate-800 mb-2">💡 使い方・便利記法</h4>
-                    <ul class="list-disc list-inside space-y-1.5 text-xs text-slate-600 leading-relaxed">
-                        <li><strong>Googleドライブ同期連携:</strong> 「ローカルJSONを開く / 選択」でGoogleドライブ同期フォルダ内のJSONを一度選択すると、以降の編集は1秒後に自動上書き保存されます。</li>
-                        <li><strong>次回起動時の復元:</strong> ブラウザ再起動時は、上部の「再接続して読込」バナーを押すだけで同じ同期ファイルへの上書き接続と最新読込が復元されます。</li>
-                        <li><strong>色付きマーカー:</strong> 内部記法 <code>==重要==</code>（黄）や <code>==r:赤==</code> / <code>==b:青==</code> / <code>==g:緑==</code> / <code>==p:桃==</code> に対応。PC編集画面では記号を隠してマーカー文字のみ表示します。</li>
-                        <li><strong>Googleマップ検索:</strong> 文字を選択して「🗺️ マップ」ボタン（内部記法 <code>@@map:天文館@@</code>）を押すとGoogleマップ検索リンクになります（再度「🗺️ マップ」を押すと解除）。従来の <code>場所：天文館</code> 記法にも対応しています。</li>
-                        <li><strong>タブ（インデント）入力:</strong> 本文入力中にキーボードの <code>Tab</code> キー、またはツールバーの「⇥ TAB」ボタンでタブ文字を挿入できます（<code>Shift + Tab</code> で前の入力欄へ移動）。</li>
-                        <li><strong>チェックリスト:</strong> <code>- [ ] やること</code> と書くと、プレビュー上でクリック切り替えできます。</li>
+                    <ul class="list-disc list-inside space-y-1 text-xs text-slate-600 leading-relaxed">
+                        <li><strong>マップ＆経路検索:</strong> プレビューで <code>@@map:天文館@@</code> や <code>場所：天文館</code> をタップすると「検索 / 車ナビ / 徒歩」を選べます（ピン絵文字なし）。</li>
+                        <li><strong>コード枠:</strong> <code>```</code> で囲んだ行は等幅・背景付きのコードブロックとして表示されます。</li>
+                        <li><strong>#タグ横断検索:</strong> 本文中の <code>#旅行</code> や <code>#買い物</code> を自動集計し、サイドバーからワンタップで絞り込めます。</li>
+                        <li><strong>本文内検索:</strong> <code>Ctrl+F</code> または上部の「🔍 検索」で、今開いているメモ内をハイライト＆移動できます。</li>
+                        <li><strong>マーカー管理:</strong> プレビュー上部の色ボタンで該当色のみ抽出表示、「一括解除」でメモ内の全マーカーを解除できます。</li>
+                        <li><strong>外部更新検知＆退避:</strong> 同期JSONが別端末で更新された場合は上書き前にバナーで通知し、直近5件のスナップショットからいつでも復元できます。</li>
                     </ul>
                 </div>
 
@@ -459,6 +547,8 @@
         const LAST_LOAD_DATE_KEY = 'memo_kun_last_load_date';
         const DEFAULT_JSON_URL_KEY = 'memo_kun_default_json_url';
         const LAST_DEFAULT_JSON_URL_KEY = 'memo_kun_last_default_json_url';
+        const SNAPSHOTS_STORAGE_KEY = 'memo_kun_snapshots_v1';
+        const MAX_SNAPSHOTS = 5;
 
         const FONT_SIZE_PRESETS = {
             xs: {
@@ -500,31 +590,11 @@
         if (!FONT_SIZE_PRESETS[currentFontSize]) currentFontSize = 'md';
 
         const MARKER_COLOR_STYLES = {
-            y: {
-                label: '黄',
-                markClass: 'bg-amber-200/90 hover:bg-amber-300/90 text-slate-900',
-                editorMarkClass: 'pc-marker bg-amber-200/90 text-slate-900 px-1 py-0.5 rounded'
-            },
-            r: {
-                label: '赤',
-                markClass: 'bg-rose-200/90 hover:bg-rose-300/90 text-rose-950',
-                editorMarkClass: 'pc-marker bg-rose-200/90 text-rose-950 px-1 py-0.5 rounded'
-            },
-            b: {
-                label: '青',
-                markClass: 'bg-sky-200/90 hover:bg-sky-300/90 text-sky-950',
-                editorMarkClass: 'pc-marker bg-sky-200/90 text-sky-950 px-1 py-0.5 rounded'
-            },
-            g: {
-                label: '緑',
-                markClass: 'bg-emerald-200/90 hover:bg-emerald-300/90 text-emerald-950',
-                editorMarkClass: 'pc-marker bg-emerald-200/90 text-emerald-950 px-1 py-0.5 rounded'
-            },
-            p: {
-                label: '桃',
-                markClass: 'bg-fuchsia-200/90 hover:bg-fuchsia-300/90 text-fuchsia-950',
-                editorMarkClass: 'pc-marker bg-fuchsia-200/90 text-fuchsia-950 px-1 py-0.5 rounded'
-            }
+            y: { label: '黄', markClass: 'bg-amber-200/90 hover:bg-amber-300/90 text-slate-900', editorMarkClass: 'pc-marker bg-amber-200/90 text-slate-900 px-1 py-0.5 rounded' },
+            r: { label: '赤', markClass: 'bg-rose-200/90 hover:bg-rose-300/90 text-rose-950', editorMarkClass: 'pc-marker bg-rose-200/90 text-rose-950 px-1 py-0.5 rounded' },
+            b: { label: '青', markClass: 'bg-sky-200/90 hover:bg-sky-300/90 text-sky-950', editorMarkClass: 'pc-marker bg-sky-200/90 text-sky-950 px-1 py-0.5 rounded' },
+            g: { label: '緑', markClass: 'bg-emerald-200/90 hover:bg-emerald-300/90 text-emerald-950', editorMarkClass: 'pc-marker bg-emerald-200/90 text-emerald-950 px-1 py-0.5 rounded' },
+            p: { label: '桃', markClass: 'bg-fuchsia-200/90 hover:bg-fuchsia-300/90 text-fuchsia-950', editorMarkClass: 'pc-marker bg-fuchsia-200/90 text-fuchsia-950 px-1 py-0.5 rounded' }
         };
 
         let categoryPresets = JSON.parse(localStorage.getItem(PRESET_STORAGE_KEY)) || ['メモ', '旅行', 'レシピ'];
@@ -537,13 +607,15 @@
                 importance: "中",
                 pinned: true,
                 date: getNowTimestamp(),
-                content: "めもめも君へようこそ！\n\n- [ ] プレビューでチェックボックスをクリックして試す\n- [x] PCの編集画面でも ==黄マーカー== や ==r:赤マーカー== が記号なしで表示されます\n\n他の色も ==b:青マーカー== / ==g:緑マーカー== / ==p:桃マーカー== で指定できます（プレビューでクリックすると解除）。\n文字を選択して「🗺️ マップ」を押すと @@map:天文館@@ のようにGoogleマップ検索リンクになります。\nURLも自動でリンクになります: https://example.com"
+                content: "めもめも君へようこそ！ #ガイド\n\n- [ ] プレビューでチェックボックスをクリックして試す\n- [x] PCの編集画面でも ==黄マーカー== や ==r:赤マーカー== が記号なしで表示されます\n\n文字を選択して「🗺️ マップ」を押すと @@map:天文館@@ のようにGoogleマップ検索＆経路検索リンクになります。\n\n---\n\n```\necho \"コードブロック表示にも対応！\"\n```"
             }
         ];
 
         let currentMemoId = null;
         let fileHandle = null;
         let savedHandleCandidate = null;
+        let lastKnownFileModified = 0;
+        let isConflictPaused = false;
         let fallbackFileName = "memos.json";
         let autoSaveTimer = null;
         let hasPendingAutoSave = false;
@@ -552,8 +624,19 @@
         let lastDeletedIndex = -1;
         let undoTimer = null;
 
-        const isApiSupported = 'showOpenFilePicker' in window;
+        // フィルタ状態
+        let activeTagFilter = '';
+        let pinnedOnlyFilter = false;
+        let todoUncheckedOnly = false;
+        let todoDoneBottom = false;
+        let markerPreviewFilter = '';
 
+        // 本文内検索状態
+        let inMemoSearchQuery = '';
+        let inMemoSearchIndex = -1;
+        let inMemoSearchTotal = 0;
+
+        const isApiSupported = 'showOpenFilePicker' in window;
         const DB_NAME = 'MemoKunFileDB';
         const STORE_NAME = 'fileHandles';
 
@@ -565,21 +648,18 @@
                 request.onerror = () => reject(request.error);
             });
         }
-
         async function saveHandleToDB(handle) {
             const db = await openDB();
             const tx = db.transaction(STORE_NAME, 'readwrite');
             tx.objectStore(STORE_NAME).put(handle, 'lastUsedFile');
             return new Promise(resolve => tx.oncomplete = resolve);
         }
-
         async function getHandleFromDB() {
             const db = await openDB();
             const tx = db.transaction(STORE_NAME, 'readonly');
             const req = tx.objectStore(STORE_NAME).get('lastUsedFile');
             return new Promise(resolve => req.onsuccess = () => resolve(req.result));
         }
-
         async function clearHandleFromDB() {
             const db = await openDB();
             const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -600,28 +680,127 @@
 
         function getTodayDateString() {
             const now = new Date();
-            const y = now.getFullYear();
-            const m = String(now.getMonth() + 1).padStart(2, '0');
-            const d = String(now.getDate()).padStart(2, '0');
-            return `${y}-${m}-${d}`;
+            return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        }
+
+        // --- 世代別スナップショット ---
+        function getSnapshots() {
+            try { return JSON.parse(localStorage.getItem(SNAPSHOTS_STORAGE_KEY)) || []; }
+            catch (_) { return []; }
+        }
+        function saveSnapshot(reason = '自動退避') {
+            try {
+                const snaps = getSnapshots();
+                snaps.unshift({
+                    id: Date.now().toString(),
+                    time: getNowTimestamp(),
+                    reason,
+                    count: memos.length,
+                    data: JSON.parse(JSON.stringify(memos))
+                });
+                const trimmed = snaps.slice(0, MAX_SNAPSHOTS);
+                localStorage.setItem(SNAPSHOTS_STORAGE_KEY, JSON.stringify(trimmed));
+                renderSnapshotList();
+            } catch (e) {
+                console.warn('スナップショット保存に失敗:', e);
+            }
+        }
+        function createManualSnapshot() {
+            saveSnapshot('手動退避');
+            alert('現在の状態をスナップショットとして退避しました。');
+        }
+        function restoreSnapshot(snapId) {
+            const snap = getSnapshots().find(s => s.id === snapId);
+            if (!snap || !Array.isArray(snap.data)) return;
+            if (!confirm(`${snap.time}（${snap.count}件 / ${snap.reason}）の状態に戻しますか？`)) return;
+            saveSnapshot('復元前の自動退避');
+            memos = sortMemos(snap.data, document.getElementById('sort-order').value || 'newest');
+            saveToLocalStorage();
+            renderMemoList();
+            if (memos.length > 0) selectMemo(memos[0].id);
+            triggerAutoSave();
+            toggleSettingsModal();
+        }
+        function renderSnapshotList() {
+            const el = document.getElementById('snapshot-list');
+            if (!el) return;
+            const snaps = getSnapshots();
+            if (snaps.length === 0) {
+                el.innerHTML = '<p class="text-[11px] text-slate-400">まだ退避データはありません。</p>';
+                return;
+            }
+            el.innerHTML = snaps.map(s => `
+                <div class="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-amber-200/70">
+                    <div class="min-w-0">
+                        <span class="font-mono text-[11px] font-bold text-slate-700">${escapeHtml(s.time)}</span>
+                        <span class="text-[10px] text-slate-500 ml-1">${escapeHtml(s.reason)} / ${s.count}件</span>
+                    </div>
+                    <button type="button" onclick="restoreSnapshot('${s.id}')" class="text-[10px] font-bold px-2 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded shrink-0 ml-2">復元</button>
+                </div>
+            `).join('');
+        }
+
+        // --- JSONスキーマ検証 & マージ ---
+        function validateMemosArray(parsed) {
+            if (!Array.isArray(parsed)) throw new Error('JSONのルートが配列（[...]）ではありません');
+            return parsed.map((item, idx) => {
+                if (!item || typeof item !== 'object') {
+                    throw new Error(`${idx + 1}件目のデータがオブジェクトではありません`);
+                }
+                return {
+                    id: String(item.id || `${Date.now()}_${idx}`),
+                    title: typeof item.title === 'string' ? item.title : String(item.title || ''),
+                    category: typeof item.category === 'string' ? item.category : '未分類',
+                    importance: ['高', '中', '低'].includes(item.importance) ? item.importance : '中',
+                    pinned: Boolean(item.pinned),
+                    date: typeof item.date === 'string' ? item.date : getNowTimestamp(),
+                    content: typeof item.content === 'string' ? item.content : String(item.content || '')
+                };
+            });
+        }
+
+        function triggerImportMerge() {
+            document.getElementById('import-merge-file-input').click();
+        }
+        async function handleImportMergeFileSelected(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            try {
+                const text = await file.text();
+                const incoming = validateMemosArray(JSON.parse(text));
+                saveSnapshot('マージ前の自動退避');
+                const existingIds = new Set(memos.map(m => String(m.id)));
+                let added = 0;
+                incoming.forEach((m, i) => {
+                    let nextId = m.id;
+                    if (existingIds.has(nextId)) {
+                        nextId = `${m.id}_${Date.now()}_${i}`;
+                    }
+                    existingIds.add(nextId);
+                    memos.push({ ...m, id: nextId });
+                    added++;
+                });
+                memos = sortMemos(memos, document.getElementById('sort-order').value || 'newest');
+                saveToLocalStorage();
+                renderMemoList();
+                triggerAutoSave();
+                alert(`「${file.name}」から ${added} 件を追記マージしました。`);
+            } catch (err) {
+                alert('マージ読み込みに失敗しました: ' + err.message);
+            }
+            event.target.value = '';
         }
 
         function getConfiguredDefaultJsonUrl() {
             const saved = localStorage.getItem(DEFAULT_JSON_URL_KEY);
-            if (saved !== null) return saved.trim();
-            return DEFAULT_JSON_URL;
+            return saved !== null ? saved.trim() : DEFAULT_JSON_URL;
         }
-
         function resolveJsonUrl(rawUrl) {
             const trimmed = (rawUrl || '').trim();
             if (!trimmed) return '';
-            try {
-                return new URL(trimmed, window.location.href).href;
-            } catch (_) {
-                return trimmed;
-            }
+            try { return new URL(trimmed, window.location.href).href; }
+            catch (_) { return trimmed; }
         }
-
         function updateDefaultJsonUrl(value) {
             const trimmed = (value || '').trim();
             localStorage.setItem(DEFAULT_JSON_URL_KEY, trimmed);
@@ -630,57 +809,40 @@
         }
 
         function applyLoadedMemosArray(parsedArray, sourceLabel, markTodayLoaded = false, configuredUrlForRecord = '') {
-            if (!Array.isArray(parsedArray)) throw new Error('JSONのルートが配列（[...]）ではありません');
-            memos = sortMemos(parsedArray, document.getElementById('sort-order').value || 'newest');
+            const validated = validateMemosArray(parsedArray);
+            if (memos.length > 0) saveSnapshot('読込前の自動退避');
+            memos = sortMemos(validated, document.getElementById('sort-order').value || 'newest');
             saveToLocalStorage();
             document.getElementById('file-path-display').innerText = `読込元: ${sourceLabel}`;
             renderMemoList();
-            if (memos.length > 0) {
-                selectMemo(memos[0].id);
-            } else {
+            if (memos.length > 0) selectMemo(memos[0].id);
+            else {
                 currentMemoId = null;
                 document.getElementById('editor-container').classList.add('hidden');
                 document.getElementById('no-memo-selected').classList.remove('hidden');
             }
             setFileStatus(true, sourceLabel);
-            if (markTodayLoaded) {
-                localStorage.setItem(LAST_LOAD_DATE_KEY, getTodayDateString());
-            }
-            if (configuredUrlForRecord) {
-                localStorage.setItem(LAST_DEFAULT_JSON_URL_KEY, configuredUrlForRecord);
-            }
+            if (markTodayLoaded) localStorage.setItem(LAST_LOAD_DATE_KEY, getTodayDateString());
+            if (configuredUrlForRecord) localStorage.setItem(LAST_DEFAULT_JSON_URL_KEY, configuredUrlForRecord);
         }
 
         async function fetchDefaultJsonFile(url, { showAlertOnError = false, force = false } = {}) {
             const targetUrl = (url || '').trim();
-            if (!targetUrl) {
-                if (showAlertOnError) alert('規定JSONのパスが指定されていません。');
-                return false;
-            }
+            if (!targetUrl) return false;
             if (window.location.protocol === 'file:') {
-                if (showAlertOnError) {
-                    alert('ローカルファイル（file://）からは自動fetchできないため、HTTP(S)サーバー経由で開くか「ローカルJSONを開く / 選択」をご利用ください。');
-                }
+                if (showAlertOnError) alert('file:// からは自動fetchできないため、HTTP(S)経由で開くか「ローカルJSONを開く」をご利用ください。');
                 return false;
             }
-
             const resolvedUrl = resolveJsonUrl(targetUrl);
             try {
-                const fetchUrl = force
-                    ? `${resolvedUrl}${resolvedUrl.includes('?') ? '&' : '?'}_t=${Date.now()}`
-                    : resolvedUrl;
+                const fetchUrl = force ? `${resolvedUrl}${resolvedUrl.includes('?') ? '&' : '?'}_t=${Date.now()}` : resolvedUrl;
                 const res = await fetch(fetchUrl, { cache: 'no-store' });
-                if (!res.ok) {
-                    throw new Error(`HTTP ${res.status} (${resolvedUrl})`);
-                }
+                if (!res.ok) throw new Error(`HTTP ${res.status} (${resolvedUrl})`);
                 const parsed = await res.json();
                 applyLoadedMemosArray(parsed, targetUrl, true, targetUrl);
                 return true;
             } catch (err) {
-                console.warn('規定JSONの読み込みに失敗:', { targetUrl, resolvedUrl, err });
-                if (showAlertOnError) {
-                    alert(`規定JSON（${targetUrl}）の読み込みに失敗しました:\n${err.message}`);
-                }
+                if (showAlertOnError) alert(`規定JSON（${targetUrl}）の読み込みに失敗しました:\n${err.message}`);
                 return false;
             }
         }
@@ -691,7 +853,7 @@
             updateDefaultJsonUrl(targetUrl);
             const ok = await fetchDefaultJsonFile(targetUrl, { showAlertOnError, force: true });
             if (ok && showAlertOnError) {
-                alert(`規定JSON（${targetUrl}）を読み込みました。ローカル保存したい場合は「新規JSON作成」または「バックアップ出力」で保存してください。`);
+                alert(`規定JSON（${targetUrl}）を読み込みました。`);
                 toggleSettingsModal();
             }
         }
@@ -701,18 +863,16 @@
             return [...list].sort((a, b) => {
                 const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
                 if (pinDiff !== 0) return pinDiff;
-
-                if (sortOrder === 'oldest') {
-                    return String(a.date || '').localeCompare(String(b.date || ''));
-                } else if (sortOrder === 'importance') {
+                if (sortOrder === 'oldest') return String(a.date || '').localeCompare(String(b.date || ''));
+                if (sortOrder === 'importance') {
                     const diff = (impWeight[b.importance] || 0) - (impWeight[a.importance] || 0);
                     return diff !== 0 ? diff : String(b.date || '').localeCompare(String(a.date || ''));
-                } else {
-                    return String(b.date || '').localeCompare(String(a.date || ''));
                 }
+                return String(b.date || '').localeCompare(String(a.date || ''));
             });
         }
 
+        // --- Googleマップ検索＆経路検索ポップオーバー ---
         function normalizeMapQuery(rawQuery) {
             return String(rawQuery || '')
                 .replace(/==([yrbgpYRBG]:)?([^=\n]+)==/g, '$2')
@@ -720,21 +880,54 @@
                 .replace(/[（(][^）)]*[）)]\s*$/, '')
                 .trim();
         }
-
         function buildGoogleMapsSearchUrl(queryText) {
             const q = normalizeMapQuery(queryText) || String(queryText || '').trim();
-            return `https://www.google.com/maps/search/${encodeURIComponent(q)}`;
+            return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
         }
+        function buildGoogleMapsDirUrl(queryText, mode = 'driving') {
+            const q = normalizeMapQuery(queryText) || String(queryText || '').trim();
+            return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}&travelmode=${mode}`;
+        }
+        function openMapPopover(anchorEl, queryText) {
+            const pop = document.getElementById('map-action-popover');
+            const labelEl = document.getElementById('map-popover-label');
+            const searchA = document.getElementById('map-popover-search');
+            const driveA = document.getElementById('map-popover-drive');
+            const walkA = document.getElementById('map-popover-walk');
+            if (!pop || !anchorEl) return;
 
+            const q = normalizeMapQuery(queryText);
+            labelEl.textContent = q;
+            searchA.href = buildGoogleMapsSearchUrl(q);
+            driveA.href = buildGoogleMapsDirUrl(q, 'driving');
+            walkA.href = buildGoogleMapsDirUrl(q, 'walking');
+
+            const rect = anchorEl.getBoundingClientRect();
+            const top = Math.min(rect.bottom + 6, window.innerHeight - 170);
+            const left = Math.min(Math.max(rect.left, 12), window.innerWidth - 252);
+            pop.style.top = `${top}px`;
+            pop.style.left = `${left}px`;
+            pop.classList.remove('hidden');
+        }
+        function closeMapPopover() {
+            const pop = document.getElementById('map-action-popover');
+            if (pop) pop.classList.add('hidden');
+        }
+        document.addEventListener('click', (e) => {
+            const pop = document.getElementById('map-action-popover');
+            if (pop && !pop.classList.contains('hidden')) {
+                if (!pop.contains(e.target) && !e.target.closest('[data-map-popover-query]')) {
+                    closeMapPopover();
+                }
+            }
+        });
+
+        // --- PCリッチエディタ描画/シリアライズ（📍なし） ---
         function renderPcRichEditorFromRaw(rawText) {
             const editor = document.getElementById('pc-rich-editor');
             if (!editor) return;
-
             const text = String(rawText || '');
-            if (!text) {
-                editor.innerHTML = '';
-                return;
-            }
+            if (!text) { editor.innerHTML = ''; return; }
 
             const tokenRegex = /==([yrbgpYRBG]:)?([^=\n]+)==|@@(?:map|マップ):([^@\n]+)@@/gi;
             let html = '';
@@ -742,10 +935,7 @@
             let match;
 
             while ((match = tokenRegex.exec(text)) !== null) {
-                if (match.index > lastIdx) {
-                    html += escapeHtml(text.slice(lastIdx, match.index));
-                }
-
+                if (match.index > lastIdx) html += escapeHtml(text.slice(lastIdx, match.index));
                 if (match[2] !== undefined) {
                     const code = match[1] ? match[1][0].toLowerCase() : 'y';
                     const styleInfo = MARKER_COLOR_STYLES[code] || MARKER_COLOR_STYLES.y;
@@ -755,25 +945,18 @@
                     const url = buildGoogleMapsSearchUrl(label);
                     html += `<a href="${url}" target="_blank" rel="noopener noreferrer" contenteditable="false" data-map-link="1" title="Googleマップ紐づけ（再度「🗺️ マップ」で解除）" class="pc-map-link inline-flex items-center gap-0.5 text-emerald-800 bg-emerald-50 border border-emerald-300 px-1.5 py-0.2 rounded-md font-medium underline decoration-emerald-400 align-baseline">${escapeHtml(label)}</a>`;
                 }
-
                 lastIdx = match.index + match[0].length;
             }
-
-            if (lastIdx < text.length) {
-                html += escapeHtml(text.slice(lastIdx));
-            }
-
+            if (lastIdx < text.length) html += escapeHtml(text.slice(lastIdx));
             editor.innerHTML = html;
         }
 
         function serializePcRichEditorToRaw() {
             const editor = document.getElementById('pc-rich-editor');
             if (!editor) return '';
-
             function isBlockElement(node) {
                 return node && node.nodeType === Node.ELEMENT_NODE && /^(div|p)$/i.test(node.tagName);
             }
-
             function serializeInlineNodes(nodes) {
                 let out = '';
                 for (let i = 0; i < nodes.length; i++) {
@@ -783,14 +966,8 @@
                     } else if (node.nodeType === Node.ELEMENT_NODE) {
                         const tag = node.tagName.toLowerCase();
                         if (tag === 'br') {
-                            const isTrailingBrInBlock =
-                                i === nodes.length - 1 &&
-                                node.parentNode &&
-                                node.parentNode !== editor &&
-                                isBlockElement(node.parentNode);
-                            if (!isTrailingBrInBlock) {
-                                out += '\n';
-                            }
+                            const isTrailingBrInBlock = i === nodes.length - 1 && node.parentNode && node.parentNode !== editor && isBlockElement(node.parentNode);
+                            if (!isTrailingBrInBlock) out += '\n';
                         } else if (tag === 'mark' || node.classList.contains('pc-marker')) {
                             const innerText = serializeInlineNodes(node.childNodes);
                             if (innerText) {
@@ -800,9 +977,7 @@
                             }
                         } else if (node.dataset && node.dataset.mapLink === '1') {
                             const label = (node.textContent || '').trim();
-                            if (label) {
-                                out += `@@map:${label}@@`;
-                            }
+                            if (label) out += `@@map:${label}@@`;
                         } else {
                             out += serializeInlineNodes(node.childNodes);
                         }
@@ -813,21 +988,18 @@
 
             const childNodes = Array.from(editor.childNodes);
             const hasBlockChild = childNodes.some(isBlockElement);
-
             let result = '';
             if (!hasBlockChild) {
                 result = serializeInlineNodes(childNodes);
             } else {
                 const lines = [];
                 let inlineBuffer = [];
-
                 const flushInlineBuffer = () => {
                     if (inlineBuffer.length > 0) {
                         lines.push(serializeInlineNodes(inlineBuffer));
                         inlineBuffer = [];
                     }
                 };
-
                 for (const node of childNodes) {
                     if (isBlockElement(node)) {
                         flushInlineBuffer();
@@ -842,7 +1014,6 @@
                 flushInlineBuffer();
                 result = lines.join('\n');
             }
-
             return result.replace(/\r\n/g, '\n').replace(/\u00a0/g, ' ');
         }
 
@@ -851,14 +1022,12 @@
             document.getElementById('memo-content').value = raw;
             updateCurrentMemo(true);
         }
-
         function handlePcRichEditorPaste(event) {
             event.preventDefault();
             const clipboardText = (event.clipboardData || window.clipboardData).getData('text/plain') || '';
             document.execCommand('insertText', false, clipboardText);
             handlePcRichEditorInput();
         }
-
         function insertPcTab() {
             const editor = document.getElementById('pc-rich-editor');
             if (!editor) return;
@@ -866,25 +1035,43 @@
             document.execCommand('insertText', false, '\t');
             handlePcRichEditorInput();
         }
-
+        function insertPcSnippet(type) {
+            const editor = document.getElementById('pc-rich-editor');
+            if (!editor) return;
+            editor.focus();
+            let text = '';
+            if (type === 'date') text = getTodayDateString() + ' ';
+            else if (type === 'hr') text = '\n---\n';
+            else if (type === 'code') text = '\n```\nここにコード\n```\n';
+            document.execCommand('insertText', false, text);
+            handlePcRichEditorInput();
+        }
+        function insertTextareaSnippet(textareaId, type) {
+            const el = document.getElementById(textareaId);
+            if (!el) return;
+            let text = '';
+            if (type === 'date') text = getTodayDateString() + ' ';
+            else if (type === 'hr') text = '\n---\n';
+            else if (type === 'code') text = '\n```\nここにコード\n```\n';
+            const start = el.selectionStart;
+            const end = el.selectionEnd;
+            el.value = el.value.slice(0, start) + text + el.value.slice(end);
+            el.focus();
+            el.setSelectionRange(start + text.length, start + text.length);
+            if (textareaId === 'mobile-edit-content') syncFromMobileEditor();
+            else updateCurrentMemo(false);
+        }
         function insertTextareaTab(textareaId) {
             const el = document.getElementById(textareaId);
             if (!el) return;
             const start = el.selectionStart;
             const end = el.selectionEnd;
-            const val = el.value;
-
-            el.value = val.slice(0, start) + '\t' + val.slice(end);
+            el.value = el.value.slice(0, start) + '\t' + el.value.slice(end);
             el.focus();
             el.setSelectionRange(start + 1, start + 1);
-
-            if (textareaId === 'mobile-edit-content') {
-                syncFromMobileEditor();
-            } else {
-                updateCurrentMemo(false);
-            }
+            if (textareaId === 'mobile-edit-content') syncFromMobileEditor();
+            else updateCurrentMemo(false);
         }
-
         function handlePcRichEditorKeydown(event) {
             if (event.key === 'Tab' && !event.shiftKey) {
                 event.preventDefault();
@@ -896,7 +1083,6 @@
                 applyPcMarker('y');
             }
         }
-
         function handleMobileEditorKeydown(event) {
             if (event.key === 'Tab' && !event.shiftKey) {
                 event.preventDefault();
@@ -909,7 +1095,6 @@
             if (!editor) return;
             const cleanCode = MARKER_COLOR_STYLES[colorCode] ? colorCode : 'y';
             const styleInfo = MARKER_COLOR_STYLES[cleanCode];
-
             editor.focus();
             const sel = window.getSelection();
             if (!sel || sel.rangeCount === 0) return;
@@ -920,10 +1105,7 @@
                 range.selectNodeContents(editor);
                 range.collapse(false);
             }
-
-            const containerEl = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
-                ? range.commonAncestorContainer
-                : range.commonAncestorContainer.parentElement;
+            const containerEl = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
             const existingMark = containerEl ? containerEl.closest('mark.pc-marker') : null;
 
             if (existingMark && editor.contains(existingMark)) {
@@ -943,39 +1125,23 @@
                 return;
             }
 
-            if (range.collapsed) {
-                const mark = document.createElement('mark');
-                mark.setAttribute('data-color', cleanCode);
-                mark.className = styleInfo.editorMarkClass;
-                mark.textContent = '重要箇所';
-                range.insertNode(mark);
+            const plainText = range.collapsed ? '重要箇所' : (range.extractContents().textContent || '重要箇所');
+            const mark = document.createElement('mark');
+            mark.setAttribute('data-color', cleanCode);
+            mark.className = styleInfo.editorMarkClass;
+            mark.textContent = plainText;
+            range.insertNode(mark);
 
-                const newRange = document.createRange();
-                newRange.selectNodeContents(mark);
-                sel.removeAllRanges();
-                sel.addRange(newRange);
-            } else {
-                const extracted = range.extractContents();
-                const plainText = extracted.textContent || '重要箇所';
-                const mark = document.createElement('mark');
-                mark.setAttribute('data-color', cleanCode);
-                mark.className = styleInfo.editorMarkClass;
-                mark.textContent = plainText;
-                range.insertNode(mark);
-
-                const newRange = document.createRange();
-                newRange.selectNodeContents(mark);
-                sel.removeAllRanges();
-                sel.addRange(newRange);
-            }
-
+            const newRange = document.createRange();
+            newRange.selectNodeContents(mark);
+            sel.removeAllRanges();
+            sel.addRange(newRange);
             handlePcRichEditorInput();
         }
 
         function applyPcMapLink() {
             const editor = document.getElementById('pc-rich-editor');
             if (!editor) return;
-
             editor.focus();
             const sel = window.getSelection();
             if (!sel || sel.rangeCount === 0) return;
@@ -986,10 +1152,7 @@
                 range.selectNodeContents(editor);
                 range.collapse(false);
             }
-
-            const containerEl = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
-                ? range.commonAncestorContainer
-                : range.commonAncestorContainer.parentElement;
+            const containerEl = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
             const existingMapLink = containerEl ? containerEl.closest('[data-map-link="1"]') : null;
 
             if (existingMapLink && editor.contains(existingMapLink)) {
@@ -1006,7 +1169,6 @@
 
             const rawSelected = range.collapsed ? '場所名' : (range.extractContents().textContent || '場所名');
             const cleanLabel = rawSelected.replace(/\n+/g, ' ').trim() || '場所名';
-
             const linkEl = document.createElement('a');
             linkEl.href = buildGoogleMapsSearchUrl(cleanLabel);
             linkEl.target = '_blank';
@@ -1018,7 +1180,6 @@
             linkEl.textContent = cleanLabel;
 
             range.insertNode(linkEl);
-
             const afterSpace = document.createTextNode(' ');
             linkEl.after(afterSpace);
             const afterRange = document.createRange();
@@ -1026,8 +1187,191 @@
             afterRange.collapse(true);
             sel.removeAllRanges();
             sel.addRange(afterRange);
-
             handlePcRichEditorInput();
+        }
+
+        // --- 本文内検索（プレビュー自動切替＋ハイライト） ---
+        function toggleInMemoSearchBar() {
+            const bar = document.getElementById('in-memo-search-bar');
+            if (bar.classList.contains('hidden')) {
+                if (window.innerWidth >= 640 && pcActiveTab !== 'preview') {
+                    setPcTab('preview');
+                }
+                bar.classList.remove('hidden');
+                const input = document.getElementById('in-memo-search-input');
+                input.focus();
+                input.select();
+            } else {
+                closeInMemoSearchBar();
+            }
+        }
+        function closeInMemoSearchBar() {
+            document.getElementById('in-memo-search-bar').classList.add('hidden');
+            inMemoSearchQuery = '';
+            inMemoSearchIndex = -1;
+            inMemoSearchTotal = 0;
+            updatePreviewContent();
+        }
+        function runInMemoSearch() {
+            inMemoSearchQuery = document.getElementById('in-memo-search-input').value;
+            inMemoSearchIndex = 0;
+            updatePreviewContent();
+            focusActiveInMemoHit();
+        }
+        function handleInMemoSearchKeydown(event) {
+            if (event.key === 'Escape') { closeInMemoSearchBar(); return; }
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                stepInMemoSearch(event.shiftKey ? -1 : 1);
+            }
+        }
+        function stepInMemoSearch(delta) {
+            if (inMemoSearchTotal === 0) return;
+            inMemoSearchIndex = (inMemoSearchIndex + delta + inMemoSearchTotal) % inMemoSearchTotal;
+            focusActiveInMemoHit();
+        }
+        function focusActiveInMemoHit() {
+            const hits = document.querySelectorAll('#preview-mode-box .in-memo-hit');
+            inMemoSearchTotal = hits.length;
+            hits.forEach((el, i) => {
+                el.classList.toggle('active', i === inMemoSearchIndex);
+            });
+            const countEl = document.getElementById('in-memo-search-count');
+            if (countEl) {
+                countEl.textContent = inMemoSearchTotal > 0 ? `${inMemoSearchIndex + 1}/${inMemoSearchTotal}` : '0/0';
+            }
+            if (hits[inMemoSearchIndex]) {
+                hits[inMemoSearchIndex].scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+        function highlightSearchInPreviewDom() {
+            const box = document.getElementById('preview-mode-box');
+            const q = inMemoSearchQuery.trim();
+            if (!box || !q) {
+                inMemoSearchTotal = 0;
+                const countEl = document.getElementById('in-memo-search-count');
+                if (countEl) countEl.textContent = '0/0';
+                return;
+            }
+            const escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const re = new RegExp(escapedQ, 'gi');
+            const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, null);
+            const textNodes = [];
+            let node;
+            while ((node = walker.nextNode())) {
+                if (node.nodeValue && re.test(node.nodeValue)) {
+                    textNodes.push(node);
+                }
+                re.lastIndex = 0;
+            }
+            let total = 0;
+            textNodes.forEach(tn => {
+                const frag = document.createDocumentFragment();
+                const val = tn.nodeValue;
+                let last = 0;
+                let m;
+                re.lastIndex = 0;
+                while ((m = re.exec(val)) !== null) {
+                    if (m.index > last) frag.appendChild(document.createTextNode(val.slice(last, m.index)));
+                    const span = document.createElement('span');
+                    span.className = 'in-memo-hit';
+                    span.textContent = m[0];
+                    frag.appendChild(span);
+                    total++;
+                    last = m.index + m[0].length;
+                }
+                if (last < val.length) frag.appendChild(document.createTextNode(val.slice(last)));
+                tn.parentNode.replaceChild(frag, tn);
+            });
+            inMemoSearchTotal = total;
+            if (inMemoSearchIndex >= total) inMemoSearchIndex = total > 0 ? 0 : -1;
+            focusActiveInMemoHit();
+        }
+
+        // --- #タグ抽出 ---
+        function extractTagsFromText(text) {
+            const matches = String(text || '').match(/(?:^|[\s\u3000])#([^\s#\u3000.,、。!?！？]+)/g) || [];
+            return [...new Set(matches.map(s => s.trim().replace(/^#/, '')).filter(Boolean))];
+        }
+        function getAllTags() {
+            const set = new Set();
+            memos.forEach(m => extractTagsFromText(m.content).forEach(t => set.add(t)));
+            return [...set];
+        }
+        function setTagFilter(tag) {
+            activeTagFilter = activeTagFilter === tag ? '' : tag;
+            renderMemoList();
+        }
+        function renderSidebarTags() {
+            const wrap = document.getElementById('sidebar-tags-wrap');
+            const chips = document.getElementById('sidebar-tag-chips');
+            const clearBtn = document.getElementById('clear-tag-btn');
+            const allTags = getAllTags();
+            if (!wrap || !chips) return;
+            if (allTags.length === 0) {
+                wrap.classList.add('hidden');
+                return;
+            }
+            wrap.classList.remove('hidden');
+            clearBtn.classList.toggle('hidden', !activeTagFilter);
+            chips.innerHTML = allTags.map(t => {
+                const active = activeTagFilter === t;
+                return `<button type="button" onclick="setTagFilter('${escapeHtml(t)}')" class="text-[10px] px-2 py-0.5 rounded-full border font-bold transition ${active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50'}">#${escapeHtml(t)}</button>`;
+            }).join('');
+        }
+        function togglePinnedOnlyFilter() {
+            pinnedOnlyFilter = !pinnedOnlyFilter;
+            const btn = document.getElementById('filter-pinned-btn');
+            if (btn) {
+                btn.className = pinnedOnlyFilter
+                    ? 'px-1.5 py-0.5 rounded-md border border-indigo-500 bg-indigo-600 text-white font-bold text-[10px] transition'
+                    : 'px-1.5 py-0.5 rounded-md border border-slate-200 bg-white text-slate-600 font-bold text-[10px] hover:bg-indigo-50 transition';
+            }
+            renderMemoList();
+        }
+
+        // --- プレビュー用ツール（ToDo絞込 / マーカー色フィルタ / 一括解除） ---
+        function toggleTodoUncheckedOnly() {
+            todoUncheckedOnly = !todoUncheckedOnly;
+            const btn = document.getElementById('todo-filter-btn');
+            btn.textContent = todoUncheckedOnly ? '未完了のみ' : 'すべて表示';
+            btn.className = todoUncheckedOnly
+                ? 'px-2 py-0.5 rounded-md border border-blue-400 bg-blue-50 text-blue-700 font-bold transition'
+                : 'px-2 py-0.5 rounded-md border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-100 transition';
+            updatePreviewContent();
+        }
+        function toggleTodoDoneBottom() {
+            todoDoneBottom = !todoDoneBottom;
+            const btn = document.getElementById('todo-sort-btn');
+            btn.className = todoDoneBottom
+                ? 'px-2 py-0.5 rounded-md border border-blue-400 bg-blue-50 text-blue-700 font-bold transition'
+                : 'px-2 py-0.5 rounded-md border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-100 transition';
+            updatePreviewContent();
+        }
+        function setMarkerPreviewFilter(colorCode) {
+            markerPreviewFilter = colorCode;
+            document.querySelectorAll('[data-marker-filter]').forEach(btn => {
+                const isSel = btn.getAttribute('data-marker-filter') === colorCode;
+                btn.classList.toggle('ring-2', isSel);
+                btn.classList.toggle('ring-blue-500', isSel);
+            });
+            updatePreviewContent();
+        }
+        function clearAllMarkersInCurrentMemo() {
+            if (!currentMemoId) return;
+            const memo = memos.find(m => m.id === currentMemoId);
+            if (!memo) return;
+            if (!/==([yrbgpYRBG]:)?([^=\n]+)==/.test(memo.content || '')) return;
+            if (!confirm('このメモ内のすべてのマーカーを解除しますか？')) return;
+            saveSnapshot('マーカー一括解除前の退避');
+            memo.content = (memo.content || '').replace(/==([yrbgpYRBG]:)?([^=\n]+)==/g, '$2');
+            memo.date = getNowTimestamp();
+            document.getElementById('memo-content').value = memo.content;
+            renderPcRichEditorFromRaw(memo.content);
+            updateCounters(memo.content);
+            updatePreviewContent();
+            renderMemoList();
+            triggerAutoSave();
         }
 
         function setFontSize(sizeKey) {
@@ -1037,16 +1381,12 @@
             applyFontSizeUI();
             renderMemoList();
         }
-
         function cycleFontSize() {
             const idx = FONT_SIZE_ORDER.indexOf(currentFontSize);
-            const nextKey = FONT_SIZE_ORDER[(idx + 1) % FONT_SIZE_ORDER.length];
-            setFontSize(nextKey);
+            setFontSize(FONT_SIZE_ORDER[(idx + 1) % FONT_SIZE_ORDER.length]);
         }
-
         function applyFontSizeUI() {
             const preset = FONT_SIZE_PRESETS[currentFontSize] || FONT_SIZE_PRESETS.md;
-
             const previewBox = document.getElementById('preview-mode-box');
             if (previewBox) {
                 const isHidden = previewBox.classList.contains('hidden');
@@ -1055,45 +1395,33 @@
                 if (isHidden) previewBox.classList.add('hidden');
                 if (isFlex1) previewBox.classList.add('flex-1');
             }
-
             const pcRichEditor = document.getElementById('pc-rich-editor');
             if (pcRichEditor) {
                 pcRichEditor.className = `flex-1 w-full overflow-y-auto border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 whitespace-pre-wrap break-words font-sans text-slate-900 select-text ${preset.pcEditorClass}`;
             }
-
             const mobEditor = document.getElementById('mobile-edit-content');
             if (mobEditor) {
                 mobEditor.className = `w-full min-h-[260px] border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 select-text ${preset.mobileEditorClass}`;
             }
-
             const mobTitle = document.getElementById('mobile-view-title');
-            if (mobTitle) {
-                mobTitle.className = preset.mobileTitleClass;
-            }
-
+            if (mobTitle) mobTitle.className = preset.mobileTitleClass;
             const mobBtn = document.getElementById('mobile-fontsize-btn');
-            if (mobBtn) {
-                mobBtn.innerText = `文字:${preset.label}`;
-            }
+            if (mobBtn) mobBtn.innerText = `文字:${preset.label}`;
 
             document.querySelectorAll('[data-fontsize-opt]').forEach(btn => {
                 const isSelected = btn.getAttribute('data-fontsize-opt') === currentFontSize;
-                btn.className = isSelected
-                    ? 'px-2 py-0.5 rounded-md transition bg-white text-blue-600 shadow-2xs'
-                    : 'px-2 py-0.5 rounded-md transition text-slate-500 hover:text-slate-800';
+                btn.className = isSelected ? 'px-2 py-0.5 rounded-md transition bg-white text-blue-600 shadow-2xs' : 'px-2 py-0.5 rounded-md transition text-slate-500 hover:text-slate-800';
             });
-
             document.querySelectorAll('[data-fontsize-modal]').forEach(btn => {
                 const isSelected = btn.getAttribute('data-fontsize-modal') === currentFontSize;
-                btn.className = isSelected
-                    ? 'py-2 px-2 rounded-xl border text-xs font-bold transition border-blue-500 bg-blue-50 text-blue-700'
-                    : 'py-2 px-2 rounded-xl border text-xs font-bold transition border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100';
+                btn.className = isSelected ? 'py-2 px-2 rounded-xl border text-xs font-bold transition border-blue-500 bg-blue-50 text-blue-700' : 'py-2 px-2 rounded-xl border text-xs font-bold transition border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100';
             });
         }
 
         window.onload = async () => {
             applyFontSizeUI();
             renderPresetList();
+            renderSnapshotList();
             updateEnvModeUI();
 
             const defaultUrlInput = document.getElementById('default-json-url-input');
@@ -1118,12 +1446,13 @@
                     if (storedHandle) {
                         savedHandleCandidate = storedHandle;
                         const perm = await storedHandle.queryPermission({ mode: 'readwrite' });
-
                         if (perm === 'granted') {
                             if (isFirstOpenToday) {
                                 await loadFromHandle(storedHandle);
                             } else {
                                 fileHandle = storedHandle;
+                                const f = await fileHandle.getFile();
+                                lastKnownFileModified = f.lastModified;
                                 await useLocalCache();
                                 document.getElementById('file-path-display').innerText = `自動上書き接続中: ${fileHandle.name}`;
                                 document.getElementById('unlink-btn').classList.remove('hidden');
@@ -1139,28 +1468,20 @@
                             return;
                         }
                     }
-                } catch (e) {
-                    console.error(e);
-                }
+                } catch (e) { console.error(e); }
             }
 
             let loadedFromDefaultUrl = false;
             if (configuredDefaultUrl && (isFirstOpenToday || isUrlChanged)) {
-                loadedFromDefaultUrl = await fetchDefaultJsonFile(configuredDefaultUrl, {
-                    showAlertOnError: false,
-                    force: isUrlChanged
-                });
+                loadedFromDefaultUrl = await fetchDefaultJsonFile(configuredDefaultUrl, { showAlertOnError: false, force: isUrlChanged });
             }
-
-            if (!loadedFromDefaultUrl) {
-                await useLocalCache();
-            }
+            if (!loadedFromDefaultUrl) await useLocalCache();
         };
 
         function updateEnvModeUI() {
             if (!isApiSupported) {
                 document.getElementById('pc-create-btn').classList.add('hidden');
-                document.getElementById('env-mode-desc').innerText = "モバイル・非対応ブラウザ環境です。別画面での編集・新規作成に対応し、「保存」や「バックアップ出力」からJSONをダウンロードできます。";
+                document.getElementById('env-mode-desc').innerText = "モバイル・非対応ブラウザ環境です。別画面での編集・新規作成・追記マージ・バックアップ出力に対応しています。";
             }
         }
 
@@ -1168,6 +1489,11 @@
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
                 e.preventDefault();
                 saveFile();
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+                if (currentMemoId) {
+                    e.preventDefault();
+                    toggleInMemoSearchBar();
+                }
             } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm') {
                 const activeId = document.activeElement ? document.activeElement.id : '';
                 if (activeId === 'mobile-edit-content') {
@@ -1181,7 +1507,7 @@
         });
 
         window.addEventListener('beforeunload', () => {
-            if (hasPendingAutoSave && isApiSupported && fileHandle) {
+            if (hasPendingAutoSave && !isConflictPaused && isApiSupported && fileHandle) {
                 saveFileSilent();
             }
         });
@@ -1196,13 +1522,26 @@
                     localStorage.setItem(LAST_LOAD_DATE_KEY, getTodayDateString());
                 }
             } catch (err) {
-                console.error(err);
-                alert('再接続の許可が得られませんでした。設定から再度Googleドライブ同期フォルダ内のJSONを開いてください。');
+                alert('再接続の許可が得られませんでした。設定から再度JSONを開いてください。');
             }
         }
-
         function dismissReconnectBanner() {
             document.getElementById('reconnect-banner').classList.add('hidden');
+        }
+
+        // 外部更新（競合）解決
+        async function resolveConflictReload() {
+            if (!fileHandle) return;
+            isConflictPaused = false;
+            document.getElementById('conflict-banner').classList.add('hidden');
+            await loadFromHandle(fileHandle);
+        }
+        async function resolveConflictOverwrite() {
+            if (!fileHandle) return;
+            isConflictPaused = false;
+            document.getElementById('conflict-banner').classList.add('hidden');
+            saveSnapshot('競合上書き前の退避');
+            await saveFileSilent(true);
         }
 
         async function loadFromHandle(handle) {
@@ -1210,6 +1549,9 @@
             const text = await file.text();
             const parsed = JSON.parse(text);
             fileHandle = handle;
+            lastKnownFileModified = file.lastModified;
+            isConflictPaused = false;
+            document.getElementById('conflict-banner').classList.add('hidden');
             applyLoadedMemosArray(parsed, file.name, true);
             document.getElementById('file-path-display').innerText = `自動上書き接続中: ${file.name}`;
             document.getElementById('unlink-btn').classList.remove('hidden');
@@ -1219,7 +1561,10 @@
             await clearHandleFromDB();
             fileHandle = null;
             savedHandleCandidate = null;
+            lastKnownFileModified = 0;
+            isConflictPaused = false;
             document.getElementById('reconnect-banner').classList.add('hidden');
+            document.getElementById('conflict-banner').classList.add('hidden');
             document.getElementById('file-path-display').innerText = 'ファイル未接続';
             document.getElementById('unlink-btn').classList.add('hidden');
             setFileStatus(false);
@@ -1229,21 +1574,16 @@
         function saveToLocalStorage() {
             localStorage.setItem(MEMOS_STORAGE_KEY, JSON.stringify(memos));
         }
-
         function toggleMobileSidebar() {
-            const sidebar = document.getElementById('sidebar');
-            const overlay = document.getElementById('sidebar-overlay');
-            sidebar.classList.toggle('-translate-x-full');
-            overlay.classList.toggle('hidden');
+            document.getElementById('sidebar').classList.toggle('-translate-x-full');
+            document.getElementById('sidebar-overlay').classList.toggle('hidden');
         }
-
         function savePresets() {
             localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(categoryPresets));
             renderPresetList();
             renderCategoryChips();
             updateCategoryOptions();
         }
-
         function addPreset() {
             const input = document.getElementById('new-preset-input');
             const val = input.value.trim();
@@ -1253,72 +1593,59 @@
                 savePresets();
             }
         }
-
         function removePreset(tag) {
             categoryPresets = categoryPresets.filter(p => p !== tag);
             savePresets();
         }
-
         function renderPresetList() {
-            const container = document.getElementById('preset-list');
-            container.innerHTML = categoryPresets.map(tag => `
+            document.getElementById('preset-list').innerHTML = categoryPresets.map(tag => `
                 <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
                     ${escapeHtml(tag)}
                     <button onclick="removePreset('${escapeHtml(tag)}')" class="text-blue-400 hover:text-blue-800 font-bold ml-0.5">&times;</button>
                 </span>
             `).join('');
         }
-
         function getAllKnownCategories() {
-            const usedCategories = memos.map(m => m.category).filter(Boolean);
-            return [...new Set([...categoryPresets, ...usedCategories])];
+            return [...new Set([...categoryPresets, ...memos.map(m => m.category).filter(Boolean)])];
         }
-
         function renderCategoryChips() {
             const allCats = getAllKnownCategories();
             const chipsContainer = document.getElementById('category-chips');
             const mobileChipsContainer = document.getElementById('mobile-category-chips');
-            const datalist = document.getElementById('category-suggestions');
-
-            datalist.innerHTML = allCats.map(c => `<option value="${escapeHtml(c)}">`).join('');
-
+            document.getElementById('category-suggestions').innerHTML = allCats.map(c => `<option value="${escapeHtml(c)}">`).join('');
             const chipsHtml = allCats.map(c => {
                 const isPreset = categoryPresets.includes(c);
                 return `<button type="button" onclick="applyCategoryChip('${escapeHtml(c)}')" class="shrink-0 text-[11px] px-2.5 py-1 rounded-lg border font-medium transition ${isPreset ? 'bg-blue-50/80 border-blue-200 text-blue-700 hover:bg-blue-100' : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200'}">${escapeHtml(c)}</button>`;
             }).join('');
-
             if (chipsContainer) chipsContainer.innerHTML = chipsHtml;
             if (mobileChipsContainer) mobileChipsContainer.innerHTML = chipsHtml;
         }
-
         function applyCategoryChip(cat) {
             document.getElementById('memo-category').value = cat;
             document.getElementById('mobile-edit-category').value = cat;
-            if (window.innerWidth < 640) {
-                syncFromMobileEditor();
-            } else {
-                updateCurrentMemo();
-            }
+            if (window.innerWidth < 640) syncFromMobileEditor();
+            else updateCurrentMemo();
         }
-
         function clearSearchInput() {
             document.getElementById('search-input').value = '';
             renderMemoList();
         }
-
         function resetFilters() {
             document.getElementById('search-input').value = '';
             document.getElementById('filter-category').value = '';
             document.getElementById('filter-importance').value = '';
+            activeTagFilter = '';
+            pinnedOnlyFilter = false;
+            const pBtn = document.getElementById('filter-pinned-btn');
+            if (pBtn) pBtn.className = 'px-1.5 py-0.5 rounded-md border border-slate-200 bg-white text-slate-600 font-bold text-[10px] hover:bg-indigo-50 transition';
             renderMemoList();
         }
-
         function updateFilterButtonsState() {
             const kw = document.getElementById('search-input').value;
             const cat = document.getElementById('filter-category').value;
             const imp = document.getElementById('filter-importance').value;
             document.getElementById('clear-search-btn').classList.toggle('hidden', !kw);
-            document.getElementById('reset-filters-btn').classList.toggle('hidden', !(kw || cat || imp));
+            document.getElementById('reset-filters-btn').classList.toggle('hidden', !(kw || cat || imp || activeTagFilter || pinnedOnlyFilter));
         }
 
         function renderMemoList() {
@@ -1332,6 +1659,7 @@
             updateFilterButtonsState();
             updateCategoryOptions();
             renderCategoryChips();
+            renderSidebarTags();
 
             let filtered = memos.filter(m => {
                 const matchKeyword = !searchKeyword ||
@@ -1340,11 +1668,12 @@
                     (m.category || '').toLowerCase().includes(searchKeyword);
                 const matchCat = !filterCat || m.category === filterCat;
                 const matchImp = !filterImp || m.importance === filterImp;
-                return matchKeyword && matchCat && matchImp;
+                const matchPin = !pinnedOnlyFilter || Boolean(m.pinned);
+                const matchTag = !activeTagFilter || extractTagsFromText(m.content).includes(activeTagFilter);
+                return matchKeyword && matchCat && matchImp && matchPin && matchTag;
             });
 
             filtered = sortMemos(filtered, sortOrder);
-
             document.getElementById('memo-count-label').innerText = `${filtered.length} 件`;
 
             if (filtered.length === 0) {
@@ -1354,9 +1683,9 @@
 
             listEl.innerHTML = filtered.map(m => {
                 const memoTitle = (m.title || '').trim() || '（無題のメモ）';
-                const pinBadge = m.pinned
-                    ? `<span class="text-[10px] font-bold px-1.5 py-0.5 bg-indigo-100 text-indigo-700 rounded mr-1">📌 固定</span>`
-                    : '';
+                const pinBadge = m.pinned ? `<span class="text-[10px] font-bold px-1.5 py-0.5 bg-indigo-100 text-indigo-700 rounded mr-1">📌 固定</span>` : '';
+                const tags = extractTagsFromText(m.content).slice(0, 3);
+                const tagsHtml = tags.map(t => `<span class="text-[9px] text-indigo-600 bg-indigo-50 px-1.5 py-0.2 rounded-full">#${escapeHtml(t)}</span>`).join('');
                 return `
                 <div class="p-3 sm:p-3.5 flex items-center justify-between cursor-pointer transition hover:bg-slate-50 ${m.id === currentMemoId ? 'bg-blue-50/70 border-l-4 border-blue-600' : ''}">
                     <div class="min-w-0 flex-1 mr-2" onclick="selectMemo('${m.id}')">
@@ -1368,15 +1697,13 @@
                             <span class="text-[10px] text-slate-400 font-mono shrink-0 ml-1">${escapeHtml(m.date)}</span>
                         </div>
                         <p class="${fontPreset.listTitleClass}">${escapeHtml(memoTitle)}</p>
-                        <div class="mt-1 flex items-center">
+                        <div class="mt-1 flex items-center flex-wrap gap-1">
                             <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full ${getImportanceBadge(m.importance)}">重要度: ${escapeHtml(m.importance)}</span>
+                            ${tagsHtml}
                         </div>
                     </div>
-                    <button onclick="deleteMemoById(event, '${m.id}')" class="hidden sm:block p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition shrink-0" title="削除">
-                        🗑️
-                    </button>
-                </div>
-            `;
+                    <button onclick="deleteMemoById(event, '${m.id}')" class="hidden sm:block p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition shrink-0" title="削除">🗑️</button>
+                </div>`;
             }).join('');
         }
 
@@ -1385,68 +1712,46 @@
             if (imp === '中') return 'bg-amber-100 text-amber-800';
             return 'bg-emerald-100 text-emerald-700';
         }
-
         function updateCategoryOptions() {
             const select = document.getElementById('filter-category');
             const currentVal = select.value;
-            const categories = getAllKnownCategories();
-
             select.innerHTML = '<option value="">すべての分類</option>' +
-                categories.map(c => `<option value="${escapeHtml(c)}" ${c === currentVal ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
+                getAllKnownCategories().map(c => `<option value="${escapeHtml(c)}" ${c === currentVal ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
         }
-
         function syncPinButtons(memo) {
             const isPinned = Boolean(memo && memo.pinned);
             const pcBtn = document.getElementById('pc-pin-btn');
             const mobBtn = document.getElementById('mobile-pin-btn');
             const mobBadge = document.getElementById('mobile-view-pin');
-
             if (pcBtn) {
-                pcBtn.className = isPinned
-                    ? "px-2.5 py-1 text-xs font-bold rounded-lg border bg-indigo-50 border-indigo-200 text-indigo-700 transition"
-                    : "px-2.5 py-1 text-xs font-bold rounded-lg border bg-white border-slate-200 text-slate-500 hover:text-slate-800 transition";
+                pcBtn.className = isPinned ? "px-2.5 py-1 text-xs font-bold rounded-lg border bg-indigo-50 border-indigo-200 text-indigo-700 transition" : "px-2.5 py-1 text-xs font-bold rounded-lg border bg-white border-slate-200 text-slate-500 hover:text-slate-800 transition";
                 pcBtn.innerText = isPinned ? "📌 ピン留め中" : "📌 ピン留め";
             }
-            if (mobBtn) {
-                mobBtn.className = isPinned
-                    ? "px-2 py-1 text-xs font-bold bg-indigo-100 text-indigo-700 rounded-lg transition"
-                    : "px-2 py-1 text-xs font-bold bg-slate-100 text-slate-500 rounded-lg transition";
-            }
-            if (mobBadge) {
-                mobBadge.classList.toggle('hidden', !isPinned);
-            }
+            if (mobBtn) mobBtn.className = isPinned ? "px-2 py-1 text-xs font-bold bg-indigo-100 text-indigo-700 rounded-lg transition" : "px-2 py-1 text-xs font-bold bg-slate-100 text-slate-500 rounded-lg transition";
+            if (mobBadge) mobBadge.classList.toggle('hidden', !isPinned);
         }
-
         function syncMobileViewHeader(memo) {
             const titleEl = document.getElementById('mobile-view-title');
-            const catEl = document.getElementById('mobile-view-category');
-            const impEl = document.getElementById('mobile-view-importance');
-            const dateEl = document.getElementById('mobile-view-date');
             if (!titleEl) return;
-
             titleEl.innerText = (memo.title || '').trim() || '（無題のメモ）';
-            catEl.innerText = memo.category || '未分類';
+            document.getElementById('mobile-view-category').innerText = memo.category || '未分類';
+            const impEl = document.getElementById('mobile-view-importance');
             impEl.innerText = `重要度: ${memo.importance || '中'}`;
             impEl.className = `text-[11px] font-bold px-1.5 py-0.5 rounded-full ${getImportanceBadge(memo.importance || '中')}`;
-            dateEl.innerText = memo.date || '';
+            document.getElementById('mobile-view-date').innerText = memo.date || '';
             syncPinButtons(memo);
         }
-
         function syncPcMetaSummary(memo) {
-            const summaryEl = document.getElementById('pc-current-meta-summary');
             const dateLabel = document.getElementById('memo-date-label');
-            if (dateLabel && memo) {
-                dateLabel.innerText = `更新: ${memo.date || ''}`;
-            }
-            if (!summaryEl || !memo) return;
-            summaryEl.innerText = `${memo.pinned ? '📌 ' : ''}${memo.category || '未分類'} / 重要度: ${memo.importance || '中'}`;
+            if (dateLabel && memo) dateLabel.innerText = `更新: ${memo.date || ''}`;
+            const summaryEl = document.getElementById('pc-current-meta-summary');
+            if (summaryEl && memo) summaryEl.innerText = `${memo.pinned ? '📌 ' : ''}${memo.category || '未分類'} / 重要度: ${memo.importance || '中'}`;
         }
 
         function selectMemo(id, preferEditMode = false) {
             currentMemoId = id;
             const memo = memos.find(m => m.id === id);
             if (!memo) return;
-
             const rawContent = memo.content || '';
             document.getElementById('no-memo-selected').classList.add('hidden');
             document.getElementById('editor-container').classList.remove('hidden');
@@ -1464,13 +1769,9 @@
             updatePreviewContent();
             renderMemoList();
 
-            const isMobile = window.innerWidth < 640;
-            if (isMobile) {
+            if (window.innerWidth < 640) {
                 applyMobileLayoutMode();
-                const sidebar = document.getElementById('sidebar');
-                if (!sidebar.classList.contains('-translate-x-full')) {
-                    toggleMobileSidebar();
-                }
+                if (!document.getElementById('sidebar').classList.contains('-translate-x-full')) toggleMobileSidebar();
             } else {
                 setPcTab(preferEditMode ? 'edit' : pcActiveTab);
             }
@@ -1493,15 +1794,12 @@
             pcActiveTab = tabName;
             const editPanel = document.getElementById('pc-tab-edit');
             const previewPanel = document.getElementById('preview-mode-box');
-
-            const editBtn = document.getElementById('tab-edit-btn');
-            const previewBtn = document.getElementById('tab-preview-btn');
+            const previewTools = document.getElementById('preview-tools-bar');
 
             const activeClass = "px-3.5 py-1.5 rounded-lg bg-white text-blue-600 shadow-xs transition";
             const inactiveClass = "px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-800 transition";
-
-            editBtn.className = tabName === 'edit' ? activeClass : inactiveClass;
-            previewBtn.className = tabName === 'preview' ? activeClass : inactiveClass;
+            document.getElementById('tab-edit-btn').className = tabName === 'edit' ? activeClass : inactiveClass;
+            document.getElementById('tab-preview-btn').className = tabName === 'preview' ? activeClass : inactiveClass;
 
             if (window.innerWidth < 640) return;
 
@@ -1509,13 +1807,15 @@
             editPanel.classList.remove('sm:flex');
             previewPanel.classList.add('hidden');
             previewPanel.classList.remove('flex-1');
+            previewTools.classList.add('hidden');
 
             if (tabName === 'edit') {
                 renderPcRichEditorFromRaw(document.getElementById('memo-content').value);
                 editPanel.classList.remove('hidden');
                 editPanel.classList.add('sm:flex');
-            } else if (tabName === 'preview') {
+            } else {
                 updatePreviewContent();
+                previewTools.classList.remove('hidden');
                 previewPanel.classList.remove('hidden');
                 previewPanel.classList.add('flex-1');
             }
@@ -1524,11 +1824,11 @@
         function applyMobileLayoutMode() {
             const editPanel = document.getElementById('pc-tab-edit');
             const previewPanel = document.getElementById('preview-mode-box');
-
+            const previewTools = document.getElementById('preview-tools-bar');
             editPanel.classList.add('hidden');
             editPanel.classList.remove('sm:flex');
-
             updatePreviewContent();
+            previewTools.classList.remove('hidden');
             previewPanel.classList.remove('hidden');
             previewPanel.classList.add('flex-1');
         }
@@ -1537,33 +1837,26 @@
             if (!currentMemoId) return;
             const memo = memos.find(m => m.id === currentMemoId);
             if (!memo) return;
-
             document.getElementById('mobile-edit-title').value = memo.title || '';
             document.getElementById('mobile-edit-category').value = memo.category || '';
             document.getElementById('mobile-edit-importance').value = memo.importance || '中';
             document.getElementById('mobile-edit-content').value = memo.content || '';
             updateMobileStats(memo.content || '');
             renderCategoryChips();
-
             const screen = document.getElementById('mobile-edit-screen');
             screen.classList.remove('hidden');
             screen.classList.add('flex');
         }
-
         function closeMobileEditor() {
             const screen = document.getElementById('mobile-edit-screen');
             screen.classList.add('hidden');
             screen.classList.remove('flex');
             updatePreviewContent();
         }
-
         function updateMobileStats(text) {
             const statsEl = document.getElementById('mobile-edit-stats');
-            if (!statsEl) return;
-            const lines = text ? text.split('\n').length : 0;
-            statsEl.innerText = `${text.length} 文字 / ${lines} 行`;
+            if (statsEl) statsEl.innerText = `${text.length} 文字 / ${text ? text.split('\n').length : 0} 行`;
         }
-
         function syncFromMobileEditor() {
             if (!currentMemoId) return;
             const mobContent = document.getElementById('mobile-edit-content').value;
@@ -1580,7 +1873,6 @@
             const cleanCode = MARKER_COLOR_STYLES[colorCode] ? colorCode : 'y';
             return cleanCode === 'y' ? `==${text}==` : `==${cleanCode}:${text}==`;
         }
-
         function toggleMarkerSelection(textareaId, colorCode = 'y') {
             const el = document.getElementById(textareaId);
             if (!el) return;
@@ -1619,12 +1911,8 @@
                     el.setSelectionRange(start, start + wrapped.length);
                 }
             }
-
-            if (textareaId === 'mobile-edit-content') {
-                syncFromMobileEditor();
-            } else {
-                updateCurrentMemo(false);
-            }
+            if (textareaId === 'mobile-edit-content') syncFromMobileEditor();
+            else updateCurrentMemo(false);
         }
 
         function toggleMapSelection(textareaId) {
@@ -1633,7 +1921,6 @@
             const start = el.selectionStart;
             const end = el.selectionEnd;
             const val = el.value;
-
             if (start === end) {
                 const defaultPlace = '場所名';
                 const token = `@@map:${defaultPlace}@@`;
@@ -1655,12 +1942,8 @@
                     el.setSelectionRange(start, start + wrapped.length);
                 }
             }
-
-            if (textareaId === 'mobile-edit-content') {
-                syncFromMobileEditor();
-            } else {
-                updateCurrentMemo(false);
-            }
+            if (textareaId === 'mobile-edit-content') syncFromMobileEditor();
+            else updateCurrentMemo(false);
         }
 
         function renderInlineRichText(rawLine, markerCounterRef) {
@@ -1670,9 +1953,7 @@
             let match;
 
             while ((match = combinedRegex.exec(rawLine)) !== null) {
-                if (match.index > lastIdx) {
-                    tokens.push(escapeHtml(rawLine.slice(lastIdx, match.index)));
-                }
+                if (match.index > lastIdx) tokens.push(escapeHtml(rawLine.slice(lastIdx, match.index)));
                 if (match[1]) {
                     const url = escapeHtml(match[1]);
                     tokens.push(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="text-blue-600 underline hover:text-blue-800 font-medium">${url} ↗</a>`);
@@ -1681,67 +1962,107 @@
                     const code = match[2] ? match[2][0].toLowerCase() : 'y';
                     const styleInfo = MARKER_COLOR_STYLES[code] || MARKER_COLOR_STYLES.y;
                     const inner = escapeHtml(match[3]);
-                    tokens.push(`<mark data-marker-index="${idx}" title="クリックでマーカー解除（${styleInfo.label}）" class="preview-marker cursor-pointer ${styleInfo.markClass} px-1 py-0.5 rounded transition">${inner}</mark>`);
+                    if (markerPreviewFilter && markerPreviewFilter !== code) {
+                        tokens.push(`<span class="text-slate-400">${inner}</span>`);
+                    } else {
+                        tokens.push(`<mark data-marker-index="${idx}" title="クリックでマーカー解除（${styleInfo.label}）" class="preview-marker cursor-pointer ${styleInfo.markClass} px-1 py-0.5 rounded transition">${inner}</mark>`);
+                    }
                 } else if (match[4] !== undefined) {
                     const labelRaw = match[4];
                     const query = normalizeMapQuery(labelRaw);
-                    const mapUrl = buildGoogleMapsSearchUrl(query);
-                    tokens.push(`<a href="${mapUrl}" target="_blank" rel="noopener noreferrer" title="Googleマップで「${escapeHtml(query)}」を検索" class="inline-flex items-center gap-0.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 px-1.5 py-0.2 rounded-md font-medium underline decoration-emerald-400 transition">${escapeHtml(labelRaw)} ↗</a>`);
+                    tokens.push(`<button type="button" data-map-popover-query="${escapeHtml(query)}" title="タップして検索／経路を選択" class="inline-flex items-center gap-0.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 px-1.5 py-0.2 rounded-md font-medium underline decoration-emerald-400 transition align-baseline">${escapeHtml(labelRaw)} ↗</button>`);
                 }
                 lastIdx = match.index + match[0].length;
             }
-
-            if (lastIdx < rawLine.length) {
-                tokens.push(escapeHtml(rawLine.slice(lastIdx)));
-            }
-
+            if (lastIdx < rawLine.length) tokens.push(escapeHtml(rawLine.slice(lastIdx)));
             return tokens.join('');
         }
 
         function buildMapLinkHtml(prefixRaw, placeRaw, suffixRaw, markerCounterRef) {
             const cleanPlaceForQuery = normalizeMapQuery(placeRaw);
-            const mapUrl = buildGoogleMapsSearchUrl(cleanPlaceForQuery || placeRaw.trim());
             const prefixHtml = renderInlineRichText(prefixRaw, markerCounterRef);
             const placeHtml = renderInlineRichText(placeRaw, markerCounterRef);
             const suffixHtml = suffixRaw ? renderInlineRichText(suffixRaw, markerCounterRef) : '';
-
-            return `${prefixHtml}<a href="${mapUrl}" target="_blank" rel="noopener noreferrer" title="Googleマップで「${escapeHtml(cleanPlaceForQuery)}」を検索" class="inline-flex items-center gap-0.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 px-1.5 py-0.2 rounded-md font-medium underline decoration-emerald-400 transition">${placeHtml} ↗</a>${suffixHtml}`;
+            return `${prefixHtml}<button type="button" data-map-popover-query="${escapeHtml(cleanPlaceForQuery)}" title="タップして検索／経路を選択" class="inline-flex items-center gap-0.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 px-1.5 py-0.2 rounded-md font-medium underline decoration-emerald-400 transition align-baseline">${placeHtml} ↗</button>${suffixHtml}`;
         }
 
         function updatePreviewContent() {
             const rawText = document.getElementById('memo-content').value;
+            const box = document.getElementById('preview-mode-box');
             if (!rawText) {
-                document.getElementById('preview-mode-box').innerHTML = '<span class="text-slate-400">（内容がありません）</span>';
+                box.innerHTML = '<span class="text-slate-400">（内容がありません）</span>';
                 return;
             }
 
             const markerCounterRef = { count: 0 };
+            const rawLines = rawText.split('\n');
+            let inCodeBlock = false;
+            const outItems = [];
+            const doneTodoItems = [];
 
-            const lines = rawText.split('\n').map((line, idx) => {
+            rawLines.forEach((line, idx) => {
+                if (/^```/.test(line.trim())) {
+                    if (!inCodeBlock) {
+                        inCodeBlock = true;
+                        outItems.push(`<div class="my-1.5 rounded-xl bg-slate-900 text-slate-100 font-mono text-xs px-3 py-2 overflow-x-auto whitespace-pre">`);
+                    } else {
+                        inCodeBlock = false;
+                        outItems.push(`</div>`);
+                    }
+                    return;
+                }
+                if (inCodeBlock) {
+                    outItems.push(escapeHtml(line) + '\n');
+                    return;
+                }
+                if (/^---+$/.test(line.trim())) {
+                    outItems.push(`<hr class="my-2 border-slate-300">`);
+                    return;
+                }
+
                 const uncheckedMatch = line.match(/^(\s*-\s+)\[ \](.*)$/);
                 if (uncheckedMatch) {
                     const bodyHtml = renderInlineRichText(uncheckedMatch[2], markerCounterRef);
-                    return `<label class="inline-flex items-start gap-2 cursor-pointer py-0.5"><input type="checkbox" data-line-index="${idx}" class="preview-todo-checkbox mt-1 w-4 h-4 rounded accent-blue-600 cursor-pointer"><span>${bodyHtml}</span></label>`;
+                    outItems.push(`<label class="inline-flex items-start gap-2 cursor-pointer py-0.5"><input type="checkbox" data-line-index="${idx}" class="preview-todo-checkbox mt-1 w-4 h-4 rounded accent-blue-600 cursor-pointer"><span>${bodyHtml}</span></label>`);
+                    return;
                 }
 
                 const checkedMatch = line.match(/^(\s*-\s+)\[[xX]\](.*)$/);
                 if (checkedMatch) {
                     const bodyHtml = renderInlineRichText(checkedMatch[2], markerCounterRef);
-                    return `<label class="inline-flex items-start gap-2 cursor-pointer py-0.5 text-slate-400 line-through"><input type="checkbox" data-line-index="${idx}" checked class="preview-todo-checkbox mt-1 w-4 h-4 rounded accent-blue-600 cursor-pointer"><span>${bodyHtml}</span></label>`;
+                    if (todoUncheckedOnly) return;
+                    const html = `<label class="inline-flex items-start gap-2 cursor-pointer py-0.5 text-slate-400 line-through"><input type="checkbox" data-line-index="${idx}" checked class="preview-todo-checkbox mt-1 w-4 h-4 rounded accent-blue-600 cursor-pointer"><span>${bodyHtml}</span></label>`;
+                    if (todoDoneBottom) doneTodoItems.push(html);
+                    else outItems.push(html);
+                    return;
                 }
 
                 const placeMatch = line.match(/^(.*?(?:集合場所|開催場所|場所)[：:]\s*)([^、。,，\n]+)(.*)$/);
                 if (placeMatch && placeMatch[2].trim() && !/^https?:\/\//i.test(placeMatch[2].trim()) && !/@@(?:map|マップ):/i.test(placeMatch[2])) {
-                    return buildMapLinkHtml(placeMatch[1], placeMatch[2], placeMatch[3], markerCounterRef);
+                    outItems.push(buildMapLinkHtml(placeMatch[1], placeMatch[2], placeMatch[3], markerCounterRef));
+                    return;
                 }
 
-                return renderInlineRichText(line, markerCounterRef);
+                outItems.push(renderInlineRichText(line, markerCounterRef));
             });
 
-            document.getElementById('preview-mode-box').innerHTML = lines.join('\n');
+            if (inCodeBlock) outItems.push(`</div>`);
+            if (doneTodoItems.length > 0) {
+                outItems.push(...doneTodoItems);
+            }
+            box.innerHTML = outItems.join('\n');
+            if (inMemoSearchQuery.trim()) highlightSearchInPreviewDom();
         }
 
         function handlePreviewClick(event) {
+            const mapBtn = event.target.closest('[data-map-popover-query]');
+            if (mapBtn) {
+                event.preventDefault();
+                event.stopPropagation();
+                openMapPopover(mapBtn, mapBtn.getAttribute('data-map-popover-query'));
+                return;
+            }
+
             if (!currentMemoId) return;
             const memo = memos.find(m => m.id === currentMemoId);
             if (!memo) return;
@@ -1752,13 +2073,7 @@
                 const lines = (memo.content || '').split('\n');
                 const targetLine = lines[lineIndex];
                 if (targetLine === undefined) return;
-
-                if (checkbox.checked) {
-                    lines[lineIndex] = targetLine.replace(/\[ \]/, '[x]');
-                } else {
-                    lines[lineIndex] = targetLine.replace(/\[[xX]\]/, '[ ]');
-                }
-
+                lines[lineIndex] = checkbox.checked ? targetLine.replace(/\[ \]/, '[x]') : targetLine.replace(/\[[xX]\]/, '[ ]');
                 memo.content = lines.join('\n');
                 memo.date = getNowTimestamp();
                 document.getElementById('memo-content').value = memo.content;
@@ -1781,7 +2096,6 @@
                     currentIdx++;
                     return isTarget ? inner : full;
                 });
-
                 if (updated !== memo.content) {
                     memo.content = updated;
                     memo.date = getNowTimestamp();
@@ -1815,16 +2129,14 @@
 
         function updateCounters(text) {
             document.getElementById('char-count').innerText = `${text.length} 文字`;
-            const lines = text ? text.split('\n').length : 0;
-            document.getElementById('line-count').innerText = `${lines} 行`;
+            document.getElementById('line-count').innerText = `${text ? text.split('\n').length : 0} 行`;
         }
 
         function createNewMemo() {
-            const defaultCat = categoryPresets[0] || '覚書き';
             const newMemo = {
                 id: Date.now().toString(),
                 title: '',
-                category: defaultCat,
+                category: categoryPresets[0] || '覚書き',
                 importance: '中',
                 pinned: false,
                 date: getNowTimestamp(),
@@ -1832,7 +2144,6 @@
             };
             memos.unshift(newMemo);
             selectMemo(newMemo.id, true);
-
             if (window.innerWidth < 640) {
                 openMobileEditor();
                 document.getElementById('mobile-edit-title').focus();
@@ -1845,19 +2156,14 @@
 
         function updateCurrentMemo(fromRichEditor = false) {
             if (!currentMemoId) return;
-            const index = memos.findIndex(m => m.id === currentMemoId);
-            if (index === -1) return;
-            const memo = memos[index];
-
+            const memo = memos.find(m => m.id === currentMemoId);
+            if (!memo) return;
             memo.title = document.getElementById('memo-title').value;
             memo.category = document.getElementById('memo-category').value;
             memo.importance = document.getElementById('memo-importance').value;
-            if (!fromRichEditor) {
-                renderPcRichEditorFromRaw(document.getElementById('memo-content').value);
-            }
+            if (!fromRichEditor) renderPcRichEditorFromRaw(document.getElementById('memo-content').value);
             memo.content = document.getElementById('memo-content').value;
             memo.date = getNowTimestamp();
-
             syncMobileViewHeader(memo);
             syncPcMetaSummary(memo);
             updateCounters(memo.content);
@@ -1868,28 +2174,23 @@
         function removeMemoWithUndo(id) {
             const idx = memos.findIndex(m => m.id === id);
             if (idx === -1) return;
-
             lastDeletedMemo = { ...memos[idx] };
             lastDeletedIndex = idx;
             memos.splice(idx, 1);
-
             if (currentMemoId === id) {
                 currentMemoId = null;
                 document.getElementById('editor-container').classList.add('hidden');
                 document.getElementById('no-memo-selected').classList.remove('hidden');
             }
-
             renderMemoList();
             triggerAutoSave();
             showUndoToast(lastDeletedMemo.title || '無題のメモ');
         }
-
         function showUndoToast(title) {
             const toast = document.getElementById('undo-toast');
             document.getElementById('undo-toast-msg').innerText = `「${title}」を削除しました`;
             toast.classList.remove('hidden');
             toast.classList.add('flex');
-
             clearTimeout(undoTimer);
             undoTimer = setTimeout(() => {
                 toast.classList.add('hidden');
@@ -1897,34 +2198,25 @@
                 lastDeletedMemo = null;
             }, 5000);
         }
-
         function undoDeleteMemo() {
             if (!lastDeletedMemo) return;
             const restored = { ...lastDeletedMemo };
-            const insertAt = Math.min(Math.max(lastDeletedIndex, 0), memos.length);
-            memos.splice(insertAt, 0, restored);
-
+            memos.splice(Math.min(Math.max(lastDeletedIndex, 0), memos.length), 0, restored);
             lastDeletedMemo = null;
             clearTimeout(undoTimer);
-            const toast = document.getElementById('undo-toast');
-            toast.classList.add('hidden');
-            toast.classList.remove('flex');
-
+            document.getElementById('undo-toast').classList.add('hidden');
+            document.getElementById('undo-toast').classList.remove('flex');
             renderMemoList();
             selectMemo(restored.id);
             triggerAutoSave();
         }
-
         function deleteMemoById(event, id) {
             event.stopPropagation();
             removeMemoWithUndo(id);
         }
-
         function deleteCurrentMemo() {
-            if (!currentMemoId) return;
-            removeMemoWithUndo(currentMemoId);
+            if (currentMemoId) removeMemoWithUndo(currentMemoId);
         }
-
         function deleteCurrentMemoMobile() {
             if (!currentMemoId) return;
             closeMobileEditor();
@@ -1937,7 +2229,7 @@
             hasPendingAutoSave = true;
             clearTimeout(autoSaveTimer);
             autoSaveTimer = setTimeout(() => {
-                if (isApiSupported && fileHandle) {
+                if (isApiSupported && fileHandle && !isConflictPaused) {
                     saveFileSilent();
                 } else {
                     hasPendingAutoSave = false;
@@ -1948,7 +2240,10 @@
         function setFileStatus(isSaved, fileName = "") {
             const statusEl = document.getElementById('file-status');
             const name = fileHandle ? fileHandle.name : fileName;
-            if (isSaved) {
+            if (isConflictPaused) {
+                statusEl.className = "hidden xs:inline-block text-xs px-2.5 py-1 bg-rose-100 text-rose-800 rounded-full font-semibold";
+                statusEl.innerText = name ? `競合停止 (${name})` : "競合停止";
+            } else if (isSaved) {
                 statusEl.className = "hidden xs:inline-block text-xs px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full font-semibold";
                 statusEl.innerText = name ? `同期保存済み (${name})` : "保存済み";
             } else {
@@ -1980,9 +2275,8 @@
             if (!file) return;
             try {
                 const text = await file.text();
-                const parsed = JSON.parse(text);
                 fallbackFileName = file.name;
-                applyLoadedMemosArray(parsed, file.name, true);
+                applyLoadedMemosArray(JSON.parse(text), file.name, true);
                 alert(`「${file.name}」を読み込みました。`);
                 toggleSettingsModal();
             } catch (err) {
@@ -2002,7 +2296,7 @@
                 document.getElementById('reconnect-banner').classList.add('hidden');
                 document.getElementById('file-path-display').innerText = `自動上書き接続中: ${fileHandle.name}`;
                 document.getElementById('unlink-btn').classList.remove('hidden');
-                await saveFileSilent();
+                await saveFileSilent(true);
                 alert(`「${fileHandle.name}」を作成し、自動上書き保存に紐付けました。`);
                 toggleSettingsModal();
             } catch (err) {
@@ -2012,8 +2306,7 @@
 
         function exportBackupJson() {
             saveToLocalStorage();
-            const jsonStr = JSON.stringify(memos, null, 2);
-            const blob = new Blob([jsonStr], { type: 'application/json' });
+            const blob = new Blob([JSON.stringify(memos, null, 2)], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
@@ -2032,8 +2325,7 @@
                 await createNewJsonFile();
             } else {
                 saveToLocalStorage();
-                const jsonStr = JSON.stringify(memos, null, 2);
-                const blob = new Blob([jsonStr], { type: 'application/json' });
+                const blob = new Blob([JSON.stringify(memos, null, 2)], { type: 'application/json' });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
@@ -2046,12 +2338,24 @@
             }
         }
 
-        async function saveFileSilent() {
+        async function saveFileSilent(skipConflictCheck = false) {
             if (!fileHandle) return;
             try {
+                if (!skipConflictCheck && lastKnownFileModified > 0) {
+                    const currentFile = await fileHandle.getFile();
+                    if (currentFile.lastModified > lastKnownFileModified + 500) {
+                        isConflictPaused = true;
+                        document.getElementById('conflict-banner').classList.remove('hidden');
+                        setFileStatus(false, fileHandle.name);
+                        return;
+                    }
+                }
+                saveSnapshot('保存前の自動退避');
                 const writable = await fileHandle.createWritable();
                 await writable.write(JSON.stringify(memos, null, 2));
                 await writable.close();
+                const updatedFile = await fileHandle.getFile();
+                lastKnownFileModified = updatedFile.lastModified;
                 hasPendingAutoSave = false;
                 saveToLocalStorage();
                 setFileStatus(true, fileHandle.name);
@@ -2067,6 +2371,7 @@
             if (!modal.classList.contains('hidden')) {
                 const input = document.getElementById('default-json-url-input');
                 if (input) input.value = getConfiguredDefaultJsonUrl();
+                renderSnapshotList();
             }
         }
 
